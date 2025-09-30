@@ -1,0 +1,22 @@
+__pycache__/
+.env
+.cursor/
+.langgraph_api/
+supabase/
+/data/
+.DS_Store
+
+# 로컬 실행 산출물 / Local run artifacts
+rag_doctor_agent/out/*.json
+.venv/
+venv/
+.vscode/
+.idea/
+*.pyc
+.pytest_cache/
+.env.*
+!.env.example
+
+# 대화 로그 (환자 정보 포함)
+chat_session_*.json
+out/
