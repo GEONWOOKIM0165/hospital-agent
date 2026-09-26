@@ -1,0 +1,113 @@
+# Offline CI: no secrets, no network services. Every job installs exactly requirements.lock.txt.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint, tests, eval gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.8.22"
+          enable-cache: true
+          cache-dependency-glob: requirements.lock.txt
+
+      - name: Install locked dependencies
+        run: |
+          uv pip install --system -r requirements.lock.txt
+          uv pip install --system -e . --no-deps
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: Pytest (offline suite; live tests are deselected by pyproject addopts)
+        run: python -m pytest
+
+      - name: Evaluation regression gate (cache replay, fully offline)
+        run: python -m dev.eval --mode replay --stage all --check
+
+  docker:
+    name: Docker image smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml (works without a .env file)
+        run: docker compose config --quiet
+
+      - name: Build image
+        run: docker build --tag hospital-agent:ci .
+
+      - name: Start container and wait for its HEALTHCHECK
+        run: |
+          docker run --detach --name api --publish 127.0.0.1:8000:8000 hospital-agent:ci
+          status=starting
+          for _ in $(seq 1 45); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' api)"
+            state="$(docker inspect --format '{{.State.Status}}' api)"
+            # stop early on a verdict or when the process died (a crash at import never turns healthy)
+            if [ "$status" = healthy ] || [ "$status" = unhealthy ] || [ "$state" != running ]; then break; fi
+            sleep 2
+          done
+          docker inspect --format '{{.State.Status}} exit={{.State.ExitCode}} {{json .State.Health}}' api
+          test "$status" = healthy
+
+      - name: Smoke-test the API (degraded mode, no API keys)
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8000/server_state_check -o health.json
+          python3 -c "import json; h = json.load(open('health.json')); print(h); assert h['status'] == 'healthy' and h['mode'] == 'degraded'"
+          curl --fail --silent --show-error -X POST http://127.0.0.1:8000/chat \
+            -H 'Content-Type: application/json' \
+            --data '{"message": "진료시간 알려주세요"}' -o chat.json
+          python3 -c "import json; c = json.load(open('chat.json', encoding='utf-8')); assert c['success'] is True and c['response'], c"
+
+      - name: Runs as non-root without dev tooling
+        run: |
+          test "$(docker exec api id -u)" != 0
+          docker exec api sh -c '! python -c "import pytest" 2>/dev/null'
+
+      - name: Compose stack (reads .env, keeps container values, conversations survive a restart)
+        run: |
+          docker logs api
+          docker rm --force api
+          docker tag hospital-agent:ci hospital-agent:latest
+          # A throwaway host-style .env: ADMIN_TOKEN must get through, API_HOST/LLM_CACHE_MODE must be overridden
+          # (if API_HOST=127.0.0.1 won, the published port would not answer).
+          printf 'ADMIN_TOKEN=ci-admin-token\nAPI_HOST=127.0.0.1\nLLM_CACHE_MODE=rw\n' > .env
+          docker compose up --detach --no-build --wait --wait-timeout 120
+          curl --fail --silent --show-error -X POST http://127.0.0.1:8000/chat \
+            -H 'Content-Type: application/json' \
+            --data '{"message": "진료시간 알려주세요"}' -o chat.json
+          sid="$(python3 -c "import json; print(json.load(open('chat.json', encoding='utf-8'))['session_id'])")"
+          # the SQLite checkpointer lives on the named volume, written by the non-root user with cap_drop ALL
+          docker compose restart api
+          docker compose up --detach --no-build --wait --wait-timeout 120
+          curl --fail --silent --show-error -H 'X-Admin-Token: ci-admin-token' \
+            "http://127.0.0.1:8000/sessions/info/$sid" -o info.json
+          python3 -c "import json; i = json.load(open('info.json', encoding='utf-8')); assert i['session_id'] == '$sid', i"
+
+      - name: Container logs
+        if: always()
+        run: |
+          docker logs api || true
+          docker compose logs || true

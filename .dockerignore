@@ -1,0 +1,32 @@
+# Allowlist: the build context starts empty and only what the image needs is added back.
+# 허용 목록 방식 — 새로 생긴 비밀 파일·로그·캐시가 실수로 이미지에 들어가지 않습니다.
+# Everything else (.env, .venv, .cache, .git, archive/, report/, tests/, dev/, out/, 대화 로그 ...)
+# stays out of the image by construction.
+*
+
+# Package metadata (pyproject.toml references README.md and LICENSE) and the pinned lock.
+!pyproject.toml
+!requirements.lock.txt
+!README.md
+!LICENSE
+
+# Application packages (+ their YAML lexicons/rules, shipped as package data).
+!main
+!rag_doctor_agent
+
+# Runtime data read through Settings (HOSPITAL_CONFIG, SAMPLE_DATA_DIR).
+!config
+!data/sample
+
+# Never ship caches, secrets or local run artifacts, even from inside the allowed folders.
+**/__pycache__
+**/*.py[cod]
+**/.env
+**/.env.*
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-*
+**/*.egg-info
+rag_doctor_agent/out
+rag_doctor_agent/data
+rag_doctor_agent/tests

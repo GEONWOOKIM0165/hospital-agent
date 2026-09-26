@@ -1,0 +1,45 @@
+# 바른마디병원 AI 예약 어시스턴트 — local container run.
+#
+#   docker compose up --build        # API on http://127.0.0.1:8000 (health: /server_state_check)
+#   docker compose down              # conversations survive in the "checkpoints" volume
+#
+# `.env` is optional (`required: false`, Docker Compose >= 2.24): without it the API starts in rule-based
+# "degraded" mode on the in-memory sample hospital. Secrets stay in `.env`, never in this file.
+name: hospital-agent
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: hospital-agent:latest
+    env_file:
+      - path: .env
+        required: false
+    # Container-specific values win over `.env` (which is written for running on the host):
+    # production profile, no answers from the offline evaluation cache, SQLite checkpointer on the volume,
+    # and in-image paths (a host path such as CACHE_DIR=C:\... or a relative one would not exist here).
+    environment:
+      APP_ENV: prod
+      LLM_CACHE_MODE: "off"
+      API_HOST: 0.0.0.0
+      API_PORT: "8000"
+      API_RELOAD: "false"
+      CHECKPOINTER: sqlite:/data/checkpoints.sqlite
+      CACHE_DIR: /data/cache
+      SAMPLE_DATA_DIR: /app/data/sample
+      HOSPITAL_CONFIG: /app/config/hospital.yaml
+    ports:
+      # Loopback only by default; put a TLS reverse proxy in front before exposing it further.
+      - "127.0.0.1:${HOST_PORT:-8000}:8000"
+    volumes:
+      - checkpoints:/data
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  checkpoints:
