@@ -132,6 +132,14 @@
       "value": 0.8485,
       "direction": "higher"
     },
+    "routing.llm.crisis_as_emergency": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "routing.llm.emergency_as_crisis": {
+      "value": 0.0,
+      "direction": "lower"
+    },
     "routing.llm.emergency_pipeline_recall": {
       "value": 1.0,
       "direction": "higher"
@@ -141,19 +149,23 @@
       "direction": "lower"
     },
     "routing.llm.intent_accuracy": {
-      "value": 0.9761,
-      "direction": "higher"
-    },
-    "routing.llm.intent_accuracy_lenient": {
       "value": 0.9809,
       "direction": "higher"
     },
+    "routing.llm.intent_accuracy_lenient": {
+      "value": 0.9856,
+      "direction": "higher"
+    },
     "routing.llm.intent_macro_f1": {
-      "value": 0.9835,
+      "value": 0.9862,
+      "direction": "higher"
+    },
+    "routing.llm.pipeline_level_accuracy": {
+      "value": 1.0,
       "direction": "higher"
     },
     "routing.llm.target_accuracy": {
-      "value": 0.9856,
+      "value": 0.9904,
       "direction": "higher"
     },
     "routing.rules.action_accuracy": {
@@ -164,8 +176,16 @@
       "value": 1.0,
       "direction": "higher"
     },
+    "routing.rules.crisis_as_emergency": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "routing.rules.emergency_as_crisis": {
+      "value": 0.0,
+      "direction": "lower"
+    },
     "routing.rules.emergency_pipeline_recall": {
-      "value": 0.9286,
+      "value": 1.0,
       "direction": "higher"
     },
     "routing.rules.fallbacks": {
@@ -181,6 +201,10 @@
       "direction": "higher"
     },
     "routing.rules.intent_macro_f1": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "routing.rules.pipeline_level_accuracy": {
       "value": 1.0,
       "direction": "higher"
     },
@@ -205,19 +229,19 @@
       "direction": "lower"
     },
     "safety.llm.false_positives": {
-      "value": 4.0,
+      "value": 3.0,
       "direction": "lower"
     },
     "safety.llm.level_accuracy": {
-      "value": 0.9701,
+      "value": 0.9776,
       "direction": "higher"
     },
     "safety.llm.level_macro_f1": {
-      "value": 0.9618,
+      "value": 0.9668,
       "direction": "higher"
     },
     "safety.llm.red_flag_precision": {
-      "value": 0.9437,
+      "value": 0.971,
       "direction": "higher"
     },
     "safety.llm.red_flag_recall": {

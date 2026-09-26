@@ -53,6 +53,7 @@ CATEGORY_MAP: dict[str, str | None] = {
     "high_fever": "fever",
     "limb_weakness": "stroke",
     "router_flagged": None,
+    "self_reported_emergency": None,  # "응급실 가야 할 것 같아요": no symptom family implied
     "router_review": None,  # the manager's caution note after a vetoed alarm (no family known)
 }
 

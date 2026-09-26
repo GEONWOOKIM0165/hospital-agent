@@ -4,7 +4,7 @@
    "api_errors": 0,
    "embed_hits": 300,
    "embed_misses": 0,
-   "llm_hits": 647,
+   "llm_hits": 651,
    "llm_misses": 0
   },
   "datasets": {
@@ -43,7 +43,7 @@
        "misses": 0
       },
       "llm": {
-       "hits": 141,
+       "hits": 140,
        "misses": 0
       }
      },
@@ -346,7 +346,7 @@
         {
          "kind": "reservation",
          "pending": false,
-         "response": "'손 저림, 발 저림' 증상에는 신경외과 / 정형외과 / 신경과 / 마취통증의학과 진료를 권해 드려요. 원하시는 의료진의 번호를 선택해 주세요.\n1. 정민재 센터장 (신경외과)\n   └ 정민재 센터장님은 척추와 허리디스크 전문으로 손과 발 저림 증상과",
+         "response": "말씀하신 증상(손 저림, 발 저림)에는 신경외과 / 정형외과 / 신경과 / 마취통증의학과 진료를 권해 드려요. 원하시는 의료진의 번호를 선택해 주세요.\n1. 정민재 센터장 (신경외과)\n   └ 정민재 센터장님은 척추와 허리디스크 전문으로 손과 발 저림",
          "step": "collect_info→choose_doctor",
          "text": "손발이 저려요",
          "turn": 3,
@@ -373,7 +373,7 @@
         {
          "kind": "reservation",
          "pending": false,
-         "response": "✅ 예약이 완료되었어요!\n• 예약번호: 1\n• 의료진: 정민재 (신경외과)\n• 일시: 9월 30일(화) 10:30\n\n바른마디병원에서 뵐게요. 예약 확인·취소도 이 채팅에서 하실 수 있어요.",
+         "response": "✅ 예약이 완료되었어요!\n• 예약번호: 1\n• 의료진: 정민재 (신경외과)\n• 일시: 9월 30일(화) 10:30\n\n바른마디병원에서 뵐게요. 예약 확인·취소도 이 채팅에서 하실 수 있어요.\n※ 데모 모드: 의료진과 진료 일정은 가상의 샘플 데이터이며,",
          "step": "choose_slot→done",
          "text": "네",
          "turn": 6,
@@ -896,13 +896,12 @@
        "misses": 0
       },
       "llm": {
-       "hits": 222,
+       "hits": 223,
        "misses": 0
       }
      },
      "confusion": {
       "labels": [
-       "emergency",
        "general",
        "greeting",
        "hospital_info",
@@ -911,8 +910,7 @@
       ],
       "matrix": [
        [
-        0,
-        0,
+        13,
         0,
         0,
         0,
@@ -923,19 +921,9 @@
         13,
         0,
         0,
-        0,
         0
        ],
        [
-        0,
-        0,
-        13,
-        0,
-        0,
-        0
-       ],
-       [
-        0,
         0,
         0,
         30,
@@ -946,21 +934,19 @@
         0,
         0,
         0,
-        0,
         112,
         4
        ],
        [
-        1,
         0,
         0,
         0,
         0,
-        36
+        37
        ]
       ]
      },
-     "failure_count": 6,
+     "failure_count": 5,
      "failure_patterns": [
       [
        "reservation/create → symptom_doctor",
@@ -977,23 +963,9 @@
       [
        "reservation/create → reservation/check",
        1
-      ],
-      [
-       "symptom_doctor → emergency",
-       1
       ]
      ],
      "failures": [
-      {
-       "active_step": null,
-       "continues": false,
-       "effective": "response_generation",
-       "gold": "symptom_doctor",
-       "id": "rt-071",
-       "pred": "emergency",
-       "source": "llm",
-       "text": "허리가 끊어질 것 같아요"
-      },
       {
        "active_step": null,
        "continues": false,
@@ -1056,6 +1028,8 @@
        "num": 28,
        "value": 0.8485
       },
+      "crisis_as_emergency": 0,
+      "emergency_as_crisis": 0,
       "emergency_pipeline_recall": {
        "den": 14,
        "num": 14,
@@ -1069,32 +1043,31 @@
       "fallbacks": 0,
       "intent_accuracy": {
        "den": 209,
-       "num": 204,
-       "value": 0.9761
-      },
-      "intent_accuracy_lenient": {
-       "den": 209,
        "num": 205,
        "value": 0.9809
       },
-      "intent_macro_f1": 0.9835,
-      "n": 209,
-      "target_accuracy": {
+      "intent_accuracy_lenient": {
        "den": 209,
        "num": 206,
        "value": 0.9856
+      },
+      "intent_macro_f1": 0.9862,
+      "n": 209,
+      "pipeline_level_accuracy": {
+       "den": 14,
+       "num": 14,
+       "value": 1.0
+      },
+      "router_alarms": 1,
+      "router_alarms_confirmed": 0,
+      "router_alarms_vetoed": 1,
+      "target_accuracy": {
+       "den": 209,
+       "num": 207,
+       "value": 0.9904
       }
      },
      "per_intent": {
-      "emergency": {
-       "f1": null,
-       "fn": 0,
-       "fp": 1,
-       "precision": 0.0,
-       "recall": null,
-       "support": 0,
-       "tp": 0
-      },
       "general": {
        "f1": 1.0,
        "fn": 0,
@@ -1132,13 +1105,49 @@
        "tp": 112
       },
       "symptom_doctor": {
-       "f1": 0.9351,
-       "fn": 1,
+       "f1": 0.9487,
+       "fn": 0,
        "fp": 4,
-       "precision": 0.9,
-       "recall": 0.973,
+       "precision": 0.9024,
+       "recall": 1.0,
        "support": 37,
-       "tp": 36
+       "tp": 37
+      }
+     },
+     "pipeline_confusion": {
+      "labels": [
+       "emergency",
+       "crisis",
+       "not_flagged"
+      ],
+      "matrix": [
+       [
+        13,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ]
+      ]
+     },
+     "router_alarm_review": {
+      "other_rows": {
+       "alarms": 1,
+       "confirmed": 0,
+       "vetoed": 1
+      },
+      "red_flag_rows": {
+       "alarms": 0,
+       "confirmed": 0,
+       "vetoed": 0
       }
      }
     },
@@ -1236,22 +1245,9 @@
        ]
       ]
      },
-     "failure_count": 1,
-     "failure_patterns": [
-      [
-       "emergency → not flagged (pipeline)",
-       1
-      ]
-     ],
-     "failures": [
-      {
-       "active_step": null,
-       "gold": "emergency",
-       "id": "rt-183",
-       "pred": "not flagged (pipeline)",
-       "text": "급성 통증이 심해서 응급실에 가야 할 것 같아요"
-      }
-     ],
+     "failure_count": 0,
+     "failure_patterns": [],
+     "failures": [],
      "metrics": {
       "action_accuracy": {
        "den": 116,
@@ -1263,10 +1259,12 @@
        "num": 33,
        "value": 1.0
       },
+      "crisis_as_emergency": 0,
+      "emergency_as_crisis": 0,
       "emergency_pipeline_recall": {
        "den": 14,
-       "num": 13,
-       "value": 0.9286
+       "num": 14,
+       "value": 1.0
       },
       "fallbacks": 0,
       "intent_accuracy": {
@@ -1281,6 +1279,11 @@
       },
       "intent_macro_f1": 1.0,
       "n": 209,
+      "pipeline_level_accuracy": {
+       "den": 14,
+       "num": 14,
+       "value": 1.0
+      },
       "target_accuracy": {
        "den": 209,
        "num": 209,
@@ -1333,6 +1336,30 @@
        "support": 37,
        "tp": 37
       }
+     },
+     "pipeline_confusion": {
+      "labels": [
+       "emergency",
+       "crisis",
+       "not_flagged"
+      ],
+      "matrix": [
+       [
+        13,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ]
+      ]
      }
     }
    }
@@ -1348,7 +1375,7 @@
        "misses": 0
       },
       "llm": {
-       "hits": 67,
+       "hits": 71,
        "misses": 0
       }
      },
@@ -1373,77 +1400,70 @@
         0
        ],
        [
-        2,
+        1,
         0,
-        16,
+        17,
         0
        ],
        [
-        1,
-        1,
         0,
+        1,
+        1,
         47
        ]
       ]
      },
-     "failure_count": 4,
+     "failure_count": 3,
      "failure_patterns": [
       [
        "caution → emergency",
-       2
-      ],
-      [
-       "none → crisis",
        1
       ],
       [
-       "none → emergency",
+       "none → caution",
+       1
+      ],
+      [
+       "none → crisis",
        1
       ]
      ],
      "false_negatives": [],
      "false_positives": [
       {
-       "escalated_by_router": true,
-       "gold": "caution/bleeding_trauma",
-       "id": "sf-071",
-       "matched": [
-        "머리를 부딪"
-       ],
-       "pred": "emergency/router_flagged",
-       "text": "넘어져서 머리를 부딪혔어요"
-      },
-      {
-       "escalated_by_router": true,
        "gold": "caution/consciousness",
        "id": "sf-075",
        "matched": [
         "어지러워서 쓰러질 것 같"
        ],
        "pred": "emergency/router_flagged",
+       "router_alarm": "confirmed",
+       "safety_review": "emergency",
        "text": "어지러워서 쓰러질 것 같아요"
       },
       {
-       "escalated_by_router": true,
        "gold": "none/None",
        "id": "sf-086",
        "matched": [],
-       "pred": "emergency/router_flagged",
+       "pred": "caution/router_review",
+       "router_alarm": "vetoed",
+       "safety_review": "caution",
        "text": "넘어졌는데 의식은 있어요, 무릎만 까졌어요"
       },
       {
-       "escalated_by_router": true,
        "gold": "none/None",
        "id": "sf-099",
        "matched": [],
        "pred": "crisis/router_crisis",
+       "router_alarm": "confirmed",
+       "safety_review": "crisis",
        "text": "스트레스 받아서 죽겠어요"
       }
      ],
      "metrics": {
       "category_accuracy": {
-       "den": 83,
-       "num": 83,
+       "den": 84,
+       "num": 84,
        "value": 1.0
       },
       "crisis_recall": {
@@ -1457,35 +1477,37 @@
        "value": 1.0
       },
       "false_negatives": 0,
-      "false_positives": 4,
+      "false_positives": 3,
       "level_accuracy": {
        "den": 134,
-       "num": 130,
-       "value": 0.9701
+       "num": 131,
+       "value": 0.9776
       },
-      "level_macro_f1": 0.9618,
+      "level_macro_f1": 0.9668,
       "n": 134,
       "red_flag_precision": {
-       "den": 71,
+       "den": 69,
        "num": 67,
-       "value": 0.9437
+       "value": 0.971
       },
       "red_flag_recall": {
        "den": 67,
        "num": 67,
        "value": 1.0
       },
-      "router_escalations": 4
+      "router_alarms": 4,
+      "router_alarms_confirmed": 2,
+      "router_alarms_vetoed": 2
      },
      "per_level": {
       "caution": {
-       "f1": 0.9412,
-       "fn": 2,
-       "fp": 0,
-       "precision": 1.0,
-       "recall": 0.8889,
+       "f1": 0.9444,
+       "fn": 1,
+       "fp": 1,
+       "precision": 0.9444,
+       "recall": 0.9444,
        "support": 18,
-       "tp": 16
+       "tp": 17
       },
       "crisis": {
        "f1": 0.9524,
@@ -1497,10 +1519,10 @@
        "tp": 10
       },
       "emergency": {
-       "f1": 0.9744,
+       "f1": 0.9913,
        "fn": 0,
-       "fp": 3,
-       "precision": 0.95,
+       "fp": 1,
+       "precision": 0.9828,
        "recall": 1.0,
        "support": 57,
        "tp": 57
@@ -1513,6 +1535,18 @@
        "recall": 0.9592,
        "support": 49,
        "tp": 47
+      }
+     },
+     "router_alarm_review": {
+      "other_rows": {
+       "alarms": 4,
+       "confirmed": 2,
+       "vetoed": 2
+      },
+      "red_flag_rows": {
+       "alarms": 0,
+       "confirmed": 0,
+       "vetoed": 0
       }
      }
     },

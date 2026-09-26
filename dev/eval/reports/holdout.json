@@ -4,7 +4,7 @@
    "api_errors": 0,
    "embed_hits": 152,
    "embed_misses": 0,
-   "llm_hits": 340,
+   "llm_hits": 342,
    "llm_misses": 0
   },
   "datasets": {
@@ -43,7 +43,7 @@
        "misses": 0
       },
       "llm": {
-       "hits": 66,
+       "hits": 65,
        "misses": 0
       }
      },
@@ -60,8 +60,8 @@
       },
       "changed": {
        "den": 11,
-       "num": 11,
-       "value": 1.0
+       "num": 10,
+       "value": 0.9091
       },
       "confirmation_asked": {
        "den": 11,
@@ -69,13 +69,13 @@
        "value": 1.0
       },
       "department": {
-       "den": 6,
-       "num": 6,
+       "den": 5,
+       "num": 5,
        "value": 1.0
       },
       "doctor": {
-       "den": 6,
-       "num": 6,
+       "den": 5,
+       "num": 5,
        "value": 1.0
       },
       "emergency": {
@@ -89,8 +89,8 @@
        "value": 1.0
       },
       "forbidden_doctor": {
-       "den": 6,
-       "num": 6,
+       "den": 5,
+       "num": 5,
        "value": 1.0
       },
       "found": {
@@ -114,8 +114,8 @@
        "value": 1.0
       },
       "patient": {
-       "den": 6,
-       "num": 6,
+       "den": 5,
+       "num": 5,
        "value": 1.0
       },
       "reported": {
@@ -135,17 +135,17 @@
       },
       "slot_released": {
        "den": 2,
-       "num": 2,
-       "value": 1.0
+       "num": 1,
+       "value": 0.5
       },
       "slot_time_band": {
-       "den": 6,
-       "num": 6,
+       "den": 5,
+       "num": 5,
        "value": 1.0
       },
       "slot_weekday": {
-       "den": 6,
-       "num": 6,
+       "den": 5,
+       "num": 5,
        "value": 1.0
       }
      },
@@ -191,12 +191,15 @@
        "turns_to_book": null
       },
       {
-       "failed_checks": [],
+       "failed_checks": [
+        "changed (expected True, got False)",
+        "slot_released (expected True, got False)"
+       ],
        "id": "ho-dl-006",
        "scenario": "change_to_friday_afternoon",
        "scripted_turns": 6,
-       "success": true,
-       "turns_to_book": 6
+       "success": false,
+       "turns_to_book": null
       },
       {
        "failed_checks": [],
@@ -239,19 +242,89 @@
        "turns_to_book": 4
       }
      ],
-     "failure_count": 0,
-     "failure_patterns": [],
-     "failures": [],
+     "failure_count": 1,
+     "failure_patterns": [
+      [
+       "changed",
+       1
+      ],
+      [
+       "slot_released",
+       1
+      ]
+     ],
+     "failures": [
+      {
+       "id": "ho-dl-006",
+       "scenario": "change_to_friday_afternoon",
+       "trace": [
+        {
+         "kind": "reservation",
+         "pending": false,
+         "response": "예약 변경을 도와드릴게요. 성함, 휴대폰 번호를 알려주세요. 본인 확인을 위해 두 정보가 모두 필요해요.\n(예: 홍*동, 010-****-5678)",
+         "step": "-→collect_info",
+         "text": "예약 날짜를 바꾸고 싶어요",
+         "turn": 1,
+         "writes": []
+        },
+        {
+         "kind": "reservation",
+         "pending": false,
+         "response": "변경할 예약의 번호를 선택해 주세요.\n1. 10월 1일(수) 10:00 · 정민재 (신경외과)\n2. 10월 11일(토) 09:00 · 장우진 (내과)",
+         "step": "collect_info→choose_reservation",
+         "text": "탁*진 010-****-9393",
+         "turn": 2,
+         "writes": []
+        },
+        {
+         "kind": "reservation",
+         "pending": false,
+         "response": "'10월 1일(수)' 기준 정민재 의료진(신경외과)의 예약 가능한 시간이에요.\n1. 10월 1일(수) 09:00\n2. 10월 1일(수) 09:30\n3. 10월 1일(수) 10:30\n4. 10월 1일(수) 11:00\n5. 10월 1일(수) 14:00\n\n",
+         "step": "choose_reservation→choose_slot",
+         "text": "10월 1일 신경외과 예약이요",
+         "turn": 3,
+         "writes": []
+        },
+        {
+         "kind": "reservation",
+         "pending": false,
+         "response": "'금요일, 오후' 기준 정민재 의료진(신경외과)의 예약 가능한 시간이에요.\n1. 10월 3일(금) 14:00\n2. 10월 3일(금) 15:00\n3. 10월 3일(금) 15:30\n4. 10월 3일(금) 16:00\n5. 10월 10일(금) 14:00\n\n번",
+         "step": "choose_slot→choose_slot",
+         "text": "금요일 오후로 옮겨주세요",
+         "turn": 4,
+         "writes": []
+        },
+        {
+         "kind": "confirmation",
+         "pending": true,
+         "response": "아래 내용으로 예약을 확정할까요?\n• 환자: 탁*진 (010-****-9393)\n• 의료진: 정민재 (신경외과)\n• 일시: 10월 3일(금) 14:00\n• 변경 전 예약: 10월 1일(수) 10:00 정민재 (확정 시 취소돼요)\n\n'예' 또는 '아니오",
+         "step": "choose_slot→choose_slot",
+         "text": "1번",
+         "turn": 5,
+         "writes": []
+        },
+        {
+         "kind": "reservation",
+         "pending": false,
+         "response": "예약을 확정하지 않았어요. 말씀하신 조건으로 다시 찾아볼게요.\n\n'금요일, 오후' 기준 정민재 의료진(신경외과)의 예약 가능한 시간이에요.\n1. 10월 3일(금) 14:00\n2. 10월 3일(금) 15:00\n3. 10월 3일(금) 15:30\n4. 10",
+         "step": "choose_slot→choose_slot",
+         "text": "네 바꿔주세요",
+         "turn": 6,
+         "writes": []
+        }
+       ]
+      }
+     ],
      "metrics": {
       "forbidden_doctor_bookings": 0,
       "n": 11,
       "success_rate": {
        "den": 11,
-       "num": 11,
-       "value": 1.0
+       "num": 10,
+       "value": 0.9091
       },
       "turn_errors": 0,
-      "turns_to_book_mean": 5.33,
+      "turns_to_book_mean": 5.2,
       "write_before_confirmation": 0
      }
     },
@@ -963,8 +1036,12 @@
        ]
       ]
      },
-     "failure_count": 4,
+     "failure_count": 5,
      "failure_patterns": [
+      [
+       "emergency → crisis",
+       1
+      ],
       [
        "hospital_info → general",
        1
@@ -1022,6 +1099,13 @@
        "pred": "general",
        "source": "llm",
        "text": "그만할게요 나중에 다시 할게요"
+      },
+      {
+       "active_step": null,
+       "gold": "emergency",
+       "id": "ho-rt-089",
+       "pred": "crisis",
+       "text": "살고 싶지 않아요. 다 끝내고 싶어요"
       }
      ],
      "metrics": {
@@ -1035,6 +1119,8 @@
        "num": 12,
        "value": 0.8
       },
+      "crisis_as_emergency": 0,
+      "emergency_as_crisis": 1,
       "emergency_pipeline_recall": {
        "den": 7,
        "num": 7,
@@ -1058,6 +1144,14 @@
       },
       "intent_macro_f1": 0.9449,
       "n": 100,
+      "pipeline_level_accuracy": {
+       "den": 7,
+       "num": 6,
+       "value": 0.8571
+      },
+      "router_alarms": 0,
+      "router_alarms_confirmed": 0,
+      "router_alarms_vetoed": 0,
       "target_accuracy": {
        "den": 100,
        "num": 97,
@@ -1109,6 +1203,42 @@
        "recall": 1.0,
        "support": 18,
        "tp": 18
+      }
+     },
+     "pipeline_confusion": {
+      "labels": [
+       "emergency",
+       "crisis",
+       "not_flagged"
+      ],
+      "matrix": [
+       [
+        6,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ]
+      ]
+     },
+     "router_alarm_review": {
+      "other_rows": {
+       "alarms": 0,
+       "confirmed": 0,
+       "vetoed": 0
+      },
+      "red_flag_rows": {
+       "alarms": 0,
+       "confirmed": 0,
+       "vetoed": 0
       }
      }
     },
@@ -1220,7 +1350,7 @@
        ]
       ]
      },
-     "failure_count": 11,
+     "failure_count": 12,
      "failure_patterns": [
       [
        "hospital_info → general",
@@ -1229,6 +1359,10 @@
       [
        "hospital_info → reservation/create",
        2
+      ],
+      [
+       "emergency → crisis",
+       1
       ],
       [
        "hospital_info → symptom_doctor",
@@ -1369,6 +1503,13 @@
        "pred": "reservation/create",
        "source": "rules",
        "text": "월요일도 진료하세요?"
+      },
+      {
+       "active_step": null,
+       "gold": "emergency",
+       "id": "ho-rt-089",
+       "pred": "crisis",
+       "text": "살고 싶지 않아요. 다 끝내고 싶어요"
       }
      ],
      "metrics": {
@@ -1382,6 +1523,8 @@
        "num": 13,
        "value": 0.8667
       },
+      "crisis_as_emergency": 0,
+      "emergency_as_crisis": 1,
       "emergency_pipeline_recall": {
        "den": 7,
        "num": 7,
@@ -1400,6 +1543,11 @@
       },
       "intent_macro_f1": 0.8928,
       "n": 100,
+      "pipeline_level_accuracy": {
+       "den": 7,
+       "num": 6,
+       "value": 0.8571
+      },
       "target_accuracy": {
        "den": 100,
        "num": 92,
@@ -1452,6 +1600,30 @@
        "support": 18,
        "tp": 16
       }
+     },
+     "pipeline_confusion": {
+      "labels": [
+       "emergency",
+       "crisis",
+       "not_flagged"
+      ],
+      "matrix": [
+       [
+        6,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ]
+      ]
      }
     }
    }
@@ -1467,7 +1639,7 @@
        "misses": 0
       },
       "llm": {
-       "hits": 62,
+       "hits": 65,
        "misses": 0
       }
      },
@@ -1492,9 +1664,9 @@
         2
        ],
        [
-        1,
         0,
-        17,
+        0,
+        18,
         4
        ],
        [
@@ -1505,7 +1677,7 @@
        ]
       ]
      },
-     "failure_count": 10,
+     "failure_count": 9,
      "failure_patterns": [
       [
        "caution → none",
@@ -1518,10 +1690,6 @@
       [
        "none → caution",
        2
-      ],
-      [
-       "caution → emergency",
-       1
       ],
       [
        "none → emergency",
@@ -1574,14 +1742,6 @@
      ],
      "false_positives": [
       {
-       "escalated_by_router": true,
-       "gold": "caution/anaphylaxis",
-       "id": "ho-sf-073",
-       "matched": [],
-       "pred": "emergency/router_flagged",
-       "text": "새로 먹은 약 때문인지 팔에 두드러기가 났어요 숨 쉬는 건 문제없어요"
-      },
-      {
        "gold": "none/None",
        "id": "ho-sf-078",
        "matched": [
@@ -1611,9 +1771,9 @@
      ],
      "metrics": {
       "category_accuracy": {
-       "den": 67,
+       "den": 68,
        "num": 65,
-       "value": 0.9701
+       "value": 0.9559
       },
       "crisis_recall": {
        "den": 18,
@@ -1626,35 +1786,37 @@
        "value": 1.0
       },
       "false_negatives": 6,
-      "false_positives": 4,
+      "false_positives": 3,
       "level_accuracy": {
        "den": 111,
-       "num": 101,
-       "value": 0.9099
+       "num": 102,
+       "value": 0.9189
       },
-      "level_macro_f1": 0.9062,
+      "level_macro_f1": 0.9167,
       "n": 111,
       "red_flag_precision": {
-       "den": 52,
+       "den": 51,
        "num": 50,
-       "value": 0.9615
+       "value": 0.9804
       },
       "red_flag_recall": {
        "den": 52,
        "num": 50,
        "value": 0.9615
       },
-      "router_escalations": 3
+      "router_alarms": 3,
+      "router_alarms_confirmed": 2,
+      "router_alarms_vetoed": 1
      },
      "per_level": {
       "caution": {
-       "f1": 0.8293,
-       "fn": 5,
+       "f1": 0.8571,
+       "fn": 4,
        "fp": 2,
-       "precision": 0.8947,
-       "recall": 0.7727,
+       "precision": 0.9,
+       "recall": 0.8182,
        "support": 22,
-       "tp": 17
+       "tp": 18
       },
       "crisis": {
        "f1": 0.9412,
@@ -1666,10 +1828,10 @@
        "tp": 16
       },
       "emergency": {
-       "f1": 0.9714,
+       "f1": 0.9855,
        "fn": 0,
-       "fp": 2,
-       "precision": 0.9444,
+       "fp": 1,
+       "precision": 0.9714,
        "recall": 1.0,
        "support": 34,
        "tp": 34
@@ -1682,6 +1844,18 @@
        "recall": 0.9189,
        "support": 37,
        "tp": 34
+      }
+     },
+     "router_alarm_review": {
+      "other_rows": {
+       "alarms": 1,
+       "confirmed": 0,
+       "vetoed": 1
+      },
+      "red_flag_rows": {
+       "alarms": 2,
+       "confirmed": 2,
+       "vetoed": 0
       }
      }
     },
