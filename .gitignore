@@ -2,8 +2,10 @@ __pycache__/
 .env
 .cursor/
 .langgraph_api/
-supabase/
-/data/
+supabase/*
+!supabase/*.sql
+/data/*
+!/data/sample/
 .DS_Store
 
 # 로컬 실행 산출물 / Local run artifacts
@@ -20,3 +22,12 @@ venv/
 # 대화 로그 (환자 정보 포함)
 chat_session_*.json
 out/
+
+# 도구 캐시 / Tool caches
+.cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+checkpoints*.sqlite*
+.coverage
+htmlcov/

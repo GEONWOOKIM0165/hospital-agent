@@ -1,0 +1,12 @@
+# Static hospital facts. Used by the hospital-info answer when live web search (Tavily) is not configured.
+# Only facts that were already present in the v1 code are listed; everything else points to the website.
+name: 바른마디병원
+website: https://barunjoint.kr/
+search_domain: barunjoint.kr
+closed_days:
+  - 월요일
+hours: {}
+notes:
+  - 정확한 진료시간·연락처·오시는 길은 병원 홈페이지에서 최신 정보를 확인해 주세요.
+emergency_number: "119"
+crisis_number: "109"

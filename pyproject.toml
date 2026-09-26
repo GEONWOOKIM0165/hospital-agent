@@ -1,0 +1,83 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hospital-agent"
+version = "2.0.0"
+description = "LangGraph multi-agent stack for hospital reservations and symptom-to-specialist routing."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11,<3.13"
+# Direct dependencies only. Exact, reproducible versions live in requirements.lock.txt,
+# resolved with `--exclude-newer 2025-09-30T13:08:51Z` (the repository's original commit time).
+dependencies = [
+    "langgraph==0.6.8",
+    "langgraph-checkpoint==2.1.1",
+    "langgraph-checkpoint-sqlite==2.0.11",
+    "langchain-core==0.3.76",
+    "langchain-openai==0.3.33",
+    "openai==1.109.1",
+    "langsmith==0.4.31",
+    "pydantic==2.11.9",
+    "pydantic-settings==2.11.0",
+    "python-dotenv==1.1.1",
+    "pyyaml==6.0.3",
+    "numpy==2.3.3",
+    "rank-bm25==0.2.2",
+    "tavily-python==0.7.12",
+    "supabase==2.18.1",
+    "httpx==0.28.1",
+    "fastapi==0.118.0",
+    "uvicorn[standard]==0.37.0",
+    "sse-starlette==2.1.3",
+    "flask==3.1.2",
+    "tzdata==2025.2",
+]
+
+[project.optional-dependencies]
+studio = ["langgraph-cli[inmem]==0.4.2"]
+dev = [
+    "pytest==8.4.2",
+    "pytest-cov==7.0.0",
+    "ruff==0.13.2",
+    "mypy==1.18.2",
+    "types-PyYAML==6.0.12.20250915",
+]
+
+[tool.setuptools.packages.find]
+include = ["main*", "rag_doctor_agent*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml", "*.json", "*.jsonl"]
+
+[tool.uv]
+# Never resolve a package that was published after the original repository commit.
+exclude-newer = "2025-09-30T13:08:51Z"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q -m 'not live'"
+markers = [
+    "live: calls real external services (OpenAI/Tavily/Supabase); opt in with -m live",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:pydantic.*",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["archive", "report", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+ignore = ["E501", "B008"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+exclude = ["archive/", "report/", ".venv/"]
