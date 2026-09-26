@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Intent = Literal["reservation", "symptom_doctor", "hospital_info", "greeting", "general", "emergency"]
+Intent = Literal["reservation", "symptom_doctor", "hospital_info", "greeting", "general", "emergency", "crisis"]
 ReservationAction = Literal["create", "check", "cancel", "change", "rebook", "none"]
 InfoTopic = Literal["hours", "closed_days", "location", "contact", "other"]
 TimeBand = Literal["morning", "afternoon", "evening", "any"]
@@ -27,8 +27,9 @@ class RouteDecision(BaseModel):
             "reservation: book/check/cancel/change an appointment or provide booking details "
             "(name, phone, a numbered choice, a date). symptom_doctor: describes symptoms or asks "
             "which department/doctor fits, without asking to book yet. hospital_info: hours, closed "
-            "days, location, contact. greeting: hello/thanks/bye only. emergency: signs of a medical "
-            "emergency or self-harm. general: anything else."
+            "days, location, contact, tests/imaging, documents, insurance, parking and other hospital services. "
+            "greeting: hello/thanks/bye only. emergency: a life-threatening medical situation happening now. "
+            "crisis: suicidal thoughts, plans or self-harm. general: anything else (incl. animals' health)."
         )
     )
     action: ReservationAction = Field(description="Only for intent=reservation; otherwise 'none'.")
@@ -73,6 +74,19 @@ class StepReply(BaseModel):
     option_number: int | None = Field(description="1-based number of the chosen option, if any.")
     doctor_name: str | None
     date_text: str | None
+
+
+class SafetyReview(BaseModel):
+    """Second opinion when the router, but not the deterministic screener, saw an emergency."""
+
+    level: Literal["emergency", "crisis", "caution", "none"] = Field(
+        description=(
+            "emergency: a life-threatening situation happening now to a person. crisis: suicidal thoughts, plans or "
+            "self-harm. caution: a concerning symptom worth prompt care. none: hyperbole, figures of speech, past "
+            "history, resolved symptoms, animals or fiction, ordinary complaints."
+        )
+    )
+    reason: str = Field(description="One short Korean sentence.")
 
 
 class HospitalAnswer(BaseModel):

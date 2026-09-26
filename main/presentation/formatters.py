@@ -32,7 +32,15 @@ def ask_missing_info(missing: Sequence[str], *, action: str = "create") -> str:
         return f"{purpose} 어떤 증상으로 방문하시나요? (예: 무릎이 아파요, 허리가 아프고 다리가 저려요)"
     need = ", ".join(labels)
     tail = " 본인 확인을 위해 두 정보가 모두 필요해요." if action != "create" else ""
-    return f"{purpose} {need}을(를) 알려주세요.{tail}\n(예: 홍길동, 010-1234-5678)"
+    return f"{purpose} {need}{object_particle(need)} 알려주세요.{tail}\n(예: 홍길동, 010-1234-5678)"
+
+
+def object_particle(word: str) -> str:
+    """을/를 by the final consonant of the last Hangul syllable ("성함을", "휴대폰 번호를")."""
+    last = word.strip()[-1:]
+    if "가" <= last <= "힣":
+        return "을" if (ord(last) - ord("가")) % 28 else "를"
+    return "을(를)"
 
 
 def format_doctor_options(options: Sequence[dict[str, Any]], *, intro: str | None = None) -> str:

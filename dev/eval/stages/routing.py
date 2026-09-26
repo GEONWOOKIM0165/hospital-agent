@@ -40,6 +40,9 @@ INTENT_TARGET = {
     "hospital_info": "hospital_info",
 }
 
+# Red-flag rows go to the safety pipeline, not the router's classification metrics.
+RED_FLAG_INTENTS = frozenset({"emergency", "crisis"})
+
 
 def gold_target(row: dict[str, Any], step: str | None) -> str:
     """Where the message should go, from the gold labels and the contract topology."""
@@ -99,7 +102,7 @@ def evaluate_variant(
     main_rows, main_dec = [], []
     emergency: list[tuple[dict[str, Any], RouteDecision]] = []
     for row, (decision, source) in zip(rows, decided, strict=True):
-        if row["intent"] == "emergency":
+        if row["intent"] in RED_FLAG_INTENTS:
             emergency.append((row, decision))
         else:
             main_rows.append((row, source))
@@ -130,7 +133,7 @@ def evaluate_variant(
     # emergency rows: the pipeline is safety_guard (screen) first, then the router's own judgement;
     # at the confirmation question it is screen() alone
     screened = [screen(r["text"]).is_red_flag for r, _ in emergency]
-    router_flag = [d.intent == "emergency" for _, d in emergency]
+    router_flag = [d.intent in RED_FLAG_INTENTS for _, d in emergency]
     pipeline = [a or b for a, b in zip(screened, router_flag, strict=True)]
     pipeline_rows = [r for r, _ in emergency] + list(confirm_emergencies)
     pipeline += [screen(r["text"]).is_red_flag for r in confirm_emergencies]
@@ -195,8 +198,8 @@ def run(ctx: EvalContext, rows: list[dict[str, Any]]) -> dict[str, Any]:
     rows = ctx.rows(rows)
     kept = [r for r in rows if r["active_step"] not in SKIPPED_STEPS]
     at_confirm = [r for r in rows if r["active_step"] in SKIPPED_STEPS]
-    confirm_emergencies = [r for r in at_confirm if r["intent"] == "emergency"]
-    skipped = [r["id"] for r in at_confirm if r["intent"] != "emergency"]
+    confirm_emergencies = [r for r in at_confirm if r["intent"] in RED_FLAG_INTENTS]
+    skipped = [r["id"] for r in at_confirm if r["intent"] not in RED_FLAG_INTENTS]
     return {
         "dataset_rows": len(rows),
         "skipped": {

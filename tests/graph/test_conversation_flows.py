@@ -242,3 +242,17 @@ def test_user_can_stop_while_giving_identity(service):
     service.send("s1", f"{NAME} {PHONE}")
     t = service.send("s1", "그만할게요")
     assert t.reservation["step"] == "idle" and "멈췄어요" in t.response
+
+
+def test_declined_doctor_is_not_taken_as_the_preferred_one(service):
+    service.send("s1", "예약하고 싶어요")
+    t = service.send("s1", f"{NAME} {PHONE} 무릎이 아파요, 김도윤 선생님 말고 다른 분으로요")
+    assert t.reservation["step"] == "choose_doctor"
+    assert t.reservation.get("doctor") is None
+
+
+def test_unknown_preferred_doctor_without_symptoms_asks_for_symptoms(service):
+    service.send("s1", "예약하고 싶어요")
+    t = service.send("s1", f"{NAME} {PHONE} 홍길동 선생님께 진료 받고 싶어요")  # doctor 303 is unavailable
+    assert t.reservation["step"] == "collect_info"
+    assert "증상" in t.response and "찾지 못했어요" not in t.response

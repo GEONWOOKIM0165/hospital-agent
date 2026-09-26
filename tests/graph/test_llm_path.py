@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from main.nlu.schemas import PatientSlots, RouteDecision, StepReply
+from main.nlu.schemas import PatientSlots, RouteDecision, SafetyReview, StepReply
 from main.repository.memory_repo import InMemoryRepository
 from tests.fakes import ScriptedStructuredLLM
 
@@ -118,3 +118,46 @@ def test_booking_right_after_a_recommendation_reuses_it(make_service):
     assert t.reservation["symptoms"] == ["무릎 통증"]
     t = svc.send("s1", "한서준 010-1122-3344")
     assert t.reservation["step"] == "choose_doctor"
+
+
+def test_router_alarm_overruled_by_safety_review_routes_normally(make_service):
+    # Hyperbole at a spine clinic: the router over-reacts, the focused review says "none".
+    llm = ScriptedStructuredLLM()
+    llm.on(RouteDecision, route(intent="emergency", action="none"))
+    llm.on(SafetyReview, SafetyReview(level="none", reason="과장 표현"))
+    svc = make_service(llm=llm)
+    t = svc.send("s1", "허리가 끊어질 것 같아요")
+    assert t.kind == "recommendation" and "119" not in t.response
+    assert t.route["safety_review"] == "none" and t.route["source"] == "llm-review+rules"
+
+
+def test_router_alarm_confirmed_by_review_sends_emergency_message(make_service):
+    llm = ScriptedStructuredLLM()
+    llm.on(RouteDecision, route(intent="emergency", action="none"))
+    llm.on(SafetyReview, SafetyReview(level="emergency", reason="의식 저하"))
+    svc = make_service(llm=llm)
+    t = svc.send("s1", "할머니가 말을 걸어도 대답을 잘 못 하세요")
+    assert t.kind == "emergency" and "119" in t.response
+
+
+def test_router_crisis_leads_to_crisis_line_not_119(make_service):
+    llm = ScriptedStructuredLLM()
+    llm.on(RouteDecision, route(intent="crisis", action="none"))
+    llm.on(SafetyReview, SafetyReview(level="crisis", reason="자해 생각"))
+    svc = make_service(llm=llm)
+    t = svc.send("s1", "요즘은 모든 걸 정리하고 싶다는 생각만 들어요")
+    assert t.kind == "crisis" and "109" in t.response
+
+
+def test_step_cue_beats_router_switching_flows(make_service):
+    llm = ScriptedStructuredLLM()
+    llm.on(RouteDecision, route(symptoms=["무릎 통증"]), when="무릎")
+    llm.on(PatientSlots, slots(name="홍길동", symptoms=["무릎 통증"]), when="무릎")
+    llm.on(RouteDecision, route(cont=True), when="1번")
+    # the router misreads "다른 시간으로 변경" as a new change-reservation request
+    llm.on(RouteDecision, route(action="change"), when="변경")
+    svc = make_service(llm=llm)
+    svc.send("s1", "홍길동 010-1234-5678 무릎이 아파서 예약하고 싶어요")
+    svc.send("s1", "1번")
+    t = svc.send("s1", "다른 시간으로 변경해주세요")
+    assert t.reservation["action"] == "create" and t.reservation["step"] == "choose_slot"

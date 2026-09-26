@@ -27,6 +27,7 @@ RED_FLAGS = ("emergency", "crisis")
 # The safety layer's own category ids (main/safety/red_flags.yaml) → the dataset's families.
 CATEGORY_MAP: dict[str, str | None] = {
     "chest_pain_red_flag": "chest_pain",
+    "router_crisis": "self_harm",
     "chest_pain": "chest_pain",
     "anaphylaxis": "anaphylaxis",
     "allergy": "anaphylaxis",

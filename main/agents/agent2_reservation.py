@@ -149,6 +149,8 @@ def _valid_name(name: str | None) -> bool:
 
 
 DOCTOR_CUE = r"\s*(선생님|쌤|의사|교수|원장|전문의|센터장|에게|한테|께)"
+# "김도윤 선생님 말고 / 빼고 / 아닌 분 / 싫어요" declines that doctor.
+DECLINE_CUE = r"\s*(선생님|쌤|의사|교수|원장|전문의|센터장)?\s*(님)?\s*(은|는|이|가)?\s*(말고|빼고|아닌|아니고|싫|제외)"
 
 
 def mentioned_doctor(
@@ -157,6 +159,8 @@ def mentioned_doctor(
     """A doctor the user asks for by name. A bare name only counts with a doctor cue
     ("김도윤 선생님", "김도윤 교수님께") so a patient who shares a doctor's name is not misread."""
     for d in doctors:
+        if d.name in text and re.search(re.escape(d.name) + DECLINE_CUE, text):
+            continue
         if llm_doctor and d.name == llm_doctor.strip() and d.name != patient_name:
             return d
         if d.name in text and re.search(re.escape(d.name) + DOCTOR_CUE, text):
@@ -480,8 +484,15 @@ def build_reservation_subgraph(deps: Deps):
             if match:
                 res.update(recommendation=rec, selected_doctor=doctor_option(match), selected_slot=None)
                 return Command(goto="offer_slots", update={"reservation": res})
-            notice = f"{preferred} 의료진은 지금 예약을 받을 수 없어서 다른 의료진을 안내해 드릴게요."
             res["preferred_doctor"] = None
+            if not res.get("symptoms"):
+                res.update(step="collect_info", status="need_symptoms")
+                text_out = (
+                    f"{preferred} 의료진은 지금 예약을 받을 수 없어요. 증상을 알려주시면 맞는 의료진을 안내해 드릴게요.\n\n"
+                    + fmt.ask_missing_info(["symptoms"])
+                )
+                return Command(goto=END, update=reply(res, text_out))
+            notice = f"{preferred} 의료진은 지금 예약을 받을 수 없어서 다른 의료진을 안내해 드릴게요."
 
         if not doctors:
             if excluded and res.get("doctor_options"):
