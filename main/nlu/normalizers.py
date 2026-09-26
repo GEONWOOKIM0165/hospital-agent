@@ -1,0 +1,584 @@
+"""Deterministic normalisers for Korean patient messages (phone, name, gender, choices, yes/no).
+
+Everything here is pure and conservative: when in doubt a function returns ``None``/``False``
+instead of guessing, because a wrong name or phone number is worse than asking again.
+The vocabulary lives in ``lexicon.yaml`` (data, not code); this module also hosts the lexicon
+loader and the leftmost-longest :class:`PhraseMatcher` shared with the fallback router.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+
+LEXICON_PATH = Path(__file__).with_name("lexicon.yaml")
+
+_HANGUL = "가-힣"
+_WORD_CHARS = "0-9a-zᄀ-ᇿ㄰-㆏가-힣"  # incl. jamo (NFKC turns ㅇ into U+110B)
+
+
+def normalize_text(text: str) -> str:
+    """NFKC (full-width digits/tilde → ASCII, composed Hangul), collapsed whitespace, stripped."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text or "")).strip()
+
+
+# ---------------------------------------------------------------------------------------------
+# Lexicon
+# ---------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class SymptomWord:
+    canonical: str
+    standalone: bool
+    stems: tuple[str, ...]
+
+
+@dataclass(frozen=True, eq=False)  # identity hash: usable as an lru_cache key
+class Lexicon:
+    intents: Mapping[str, tuple[str, ...]]
+    neutral: tuple[str, ...]  # consumed without scoring (deferred booking, past actions)
+    actions: Mapping[str, tuple[str, ...]]
+    action_hints: Mapping[str, tuple[str, ...]]  # pick the action, but are no booking evidence
+    action_combinations: tuple[tuple[frozenset[str], str], ...]  # ({cancel, rebook}, change)
+    schedule_words: tuple[str, ...]  # what a change hint may move ("시간 바꾸고 싶어요")
+    info_topics: Mapping[str, tuple[str, ...]]
+    step_replies: tuple[str, ...]
+    affirmative_tokens: tuple[str, ...]
+    affirmative_phrases: tuple[str, ...]
+    negative_tokens: tuple[str, ...]
+    negative_phrases: tuple[str, ...]
+    negative_patterns: tuple[str, ...]
+    surnames: frozenset[str]
+    name_stopwords: tuple[str, ...]  # includes body parts, symptoms, conditions, services
+    exact_stopwords: frozenset[str]
+    body_parts: Mapping[str, tuple[str, ...]]
+    symptom_words: Mapping[str, SymptomWord]
+    pair_canonical: Mapping[str, str]
+    negations: tuple[str, ...]
+    conditions: Mapping[str, tuple[str, ...]]
+    services: Mapping[str, tuple[str, ...]]
+
+
+def _syllables(phrase: str) -> int:
+    return len(re.sub(r"\s+", "", phrase))
+
+
+def _tokens(section: str, values: Any) -> tuple[str, ...]:
+    """Whole-word answer tokens (may be one syllable: 네/예/응). Must be strings, not YAML booleans."""
+    if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+        raise ValueError(f"lexicon: {section} must be a list of strings (quote yes/no/on/off)")
+    return tuple(normalize_text(v).casefold() for v in values)
+
+
+def _phrases(section: str, values: Any) -> tuple[str, ...]:
+    """Validate a phrase list: strings of at least two characters (no single-syllable triggers)."""
+    if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+        raise ValueError(f"lexicon: {section} must be a list of strings")
+    out = []
+    for value in values:
+        phrase = normalize_text(value)
+        if _syllables(phrase) < 2:
+            raise ValueError(f"lexicon: single-syllable phrase {phrase!r} in {section}")
+        out.append(phrase)
+    return tuple(out)
+
+
+def _phrase_groups(section: str, values: Any) -> dict[str, tuple[str, ...]]:
+    if not isinstance(values, dict):
+        raise ValueError(f"lexicon: {section} must be a mapping")
+    return {str(k): _phrases(f"{section}.{k}", v) for k, v in values.items()}
+
+
+def parse_lexicon(data: Mapping[str, Any]) -> Lexicon:
+    """Build a validated :class:`Lexicon` from the YAML structure (see ``lexicon.yaml``)."""
+    answers = data.get("answers", {})
+    names = data.get("names", {})
+    symptoms = data.get("symptoms", {})
+
+    body_parts: dict[str, tuple[str, ...]] = {}
+    for canon, aliases in (symptoms.get("body_parts") or {}).items():
+        # Body parts may be one syllable (목/등/배): they only ever count paired with a symptom word.
+        body_parts[str(canon)] = tuple(normalize_text(str(a)) for a in aliases)
+
+    symptom_words: dict[str, SymptomWord] = {}
+    for canon, spec in (symptoms.get("symptom_words") or {}).items():
+        symptom_words[str(canon)] = SymptomWord(
+            canonical=str(canon),
+            standalone=bool(spec.get("standalone", False)),
+            stems=_phrases(f"symptoms.symptom_words.{canon}", spec.get("stems", [])),
+        )
+    conditions = _phrase_groups("symptoms.conditions", symptoms.get("conditions") or {})
+    services = _phrase_groups("symptoms.services", symptoms.get("services") or {})
+
+    exact_stopwords = frozenset(str(s) for s in names.get("exact_stopwords", []))
+    derived_stopwords: set[str] = set()
+    for group in (body_parts, conditions, services):
+        for canon, aliases in group.items():
+            derived_stopwords.update(re.sub(r"\s+", "", w) for w in (canon, *aliases))
+    for word in symptom_words.values():
+        derived_stopwords.update(re.sub(r"\s+", "", s) for s in word.stems)
+    stopwords = [*_phrases("names.stopwords", names.get("stopwords", []))]
+    stopwords += sorted(
+        w for w in derived_stopwords if len(w) >= 2 and w not in stopwords and w not in exact_stopwords
+    )
+
+    for pattern in answers.get("negative_patterns", []):
+        re.compile(pattern)  # fail fast on a broken pattern
+
+    actions = _phrase_groups("actions", data.get("actions") or {})
+    combinations = []
+    for rule in data.get("action_combinations") or []:
+        when, then = frozenset(rule["when"]), str(rule["then"])
+        if not when <= set(actions) or then not in actions:
+            raise ValueError(f"lexicon: action_combinations rule {rule!r} names an unknown action")
+        combinations.append((when, then))
+
+    return Lexicon(
+        intents=_phrase_groups("intents", data.get("intents") or {}),
+        neutral=_phrases("neutral", data.get("neutral", [])),
+        actions=actions,
+        action_hints=_phrase_groups("action_hints", data.get("action_hints") or {}),
+        action_combinations=tuple(combinations),
+        schedule_words=_phrases("schedule_words", data.get("schedule_words", [])),
+        info_topics=_phrase_groups("info_topics", data.get("info_topics") or {}),
+        step_replies=_phrases("step_replies", data.get("step_replies", [])),
+        affirmative_tokens=_tokens("answers.affirmative_tokens", answers.get("affirmative_tokens", [])),
+        affirmative_phrases=_phrases("answers.affirmative_phrases", answers.get("affirmative_phrases", [])),
+        negative_tokens=_tokens("answers.negative_tokens", answers.get("negative_tokens", [])),
+        negative_phrases=_phrases("answers.negative_phrases", answers.get("negative_phrases", [])),
+        negative_patterns=tuple(str(p) for p in answers.get("negative_patterns", [])),
+        surnames=frozenset(str(s) for s in names.get("surnames", [])),
+        name_stopwords=tuple(stopwords),
+        exact_stopwords=exact_stopwords,
+        body_parts=body_parts,
+        symptom_words=symptom_words,
+        pair_canonical={str(k): str(v) for k, v in (symptoms.get("pair_canonical") or {}).items()},
+        negations=_phrases("symptoms.negations", symptoms.get("negations", [])),
+        conditions=conditions,
+        services=services,
+    )
+
+
+@lru_cache(maxsize=4)
+def load_lexicon(path: Path = LEXICON_PATH) -> Lexicon:
+    with open(path, encoding="utf-8") as f:
+        return parse_lexicon(yaml.safe_load(f))
+
+
+# ---------------------------------------------------------------------------------------------
+# Leftmost-longest phrase matching
+# ---------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class PhraseHit:
+    start: int
+    end: int
+    phrase: str  # lexicon spelling
+    labels: tuple[str, ...]  # e.g. ("action:check",)
+
+
+def _key(text: str) -> str:
+    return re.sub(r"\s+", "", text).casefold()
+
+
+def phrase_pattern(phrase: str) -> str:
+    """Regex for one phrase, ignoring spacing: Korean users write "진료시간" and "진료 시간" alike.
+
+    Latin words (``mri``) match whole words only, so ``ct`` never fires inside ``doctor``.
+    """
+    chars = [c for c in phrase if not c.isspace()]
+    body = r"\s*".join(re.escape(c) for c in chars)
+    if all(c.isascii() and c.isalnum() for c in chars):
+        return rf"(?<![a-zA-Z0-9]){body}(?![a-zA-Z0-9])"
+    return body
+
+
+class PhraseMatcher:
+    """Matches many phrases at once, leftmost-longest and non-overlapping.
+
+    One combined alternation (longest phrases first) means a longer phrase always wins at a
+    position: "재예약" is never also counted as "예약", "진료시간" never as "진료".
+    """
+
+    def __init__(self, entries: Iterable[tuple[str, str]]) -> None:
+        labels: dict[str, list[str]] = {}
+        spelling: dict[str, str] = {}
+        for phrase, label in entries:
+            key = _key(phrase)
+            if not key:
+                continue
+            spelling.setdefault(key, phrase)
+            if label not in labels.setdefault(key, []):
+                labels[key].append(label)
+        self._labels = {k: tuple(v) for k, v in labels.items()}
+        self._spelling = spelling
+        ordered = sorted(labels, key=lambda k: (-len(k), k))
+        self._regex = (
+            re.compile("|".join(phrase_pattern(spelling[k]) for k in ordered), re.IGNORECASE)
+            if ordered
+            else None
+        )
+
+    def find(self, text: str) -> list[PhraseHit]:
+        if self._regex is None:
+            return []
+        hits = []
+        for m in self._regex.finditer(text):
+            key = _key(m.group(0))
+            hits.append(PhraseHit(m.start(), m.end(), self._spelling[key], self._labels[key]))
+        return hits
+
+
+# ---------------------------------------------------------------------------------------------
+# Phone numbers
+# ---------------------------------------------------------------------------------------------
+# Korean mobile numbers: 010/011/016/017/018/019 (+82 10 ...), separators "-" (or a dash look-alike
+# pasted from another app), ".", " " or none. 010 numbers always have a 4-digit middle part, the
+# legacy 011/016–019 ones 3 or 4, so a mistyped "010-123-4567" is not accepted (re-ask instead).
+# Digit lookarounds stop a longer digit string (an account number, 010-1234-56789) from matching.
+_SEP = r"\s*[.\-‐‑‒–—―−]?\s*"
+PHONE_RE = re.compile(
+    rf"(?<![\d+])(?:\+\s*82{_SEP}0?|0)"
+    rf"(?:(?P<p10>10){_SEP}(?P<m10>\d{{4}})|(?P<p>1[16789]){_SEP}(?P<m>\d{{3,4}}))"
+    rf"{_SEP}(?P<tail>\d{{4}})(?!\d)"
+)
+
+
+def _format_phone(m: re.Match[str]) -> str:
+    return f"0{m['p10'] or m['p']}-{m['m10'] or m['m']}-{m['tail']}"
+
+
+def extract_phones(text: str) -> list[str]:
+    """All mobile numbers in ``text``, normalised to ``010-1234-5678``, in order, without duplicates."""
+    seen: list[str] = []
+    for m in PHONE_RE.finditer(normalize_text(text)):
+        phone = _format_phone(m)
+        if phone not in seen:
+            seen.append(phone)
+    return seen
+
+
+def extract_phone(text: str) -> str | None:
+    phones = extract_phones(text)
+    return phones[0] if phones else None
+
+
+def normalize_phone(value: str) -> str | None:
+    """Normalise a value that should be *only* a phone number (``"01012345678"`` → ``010-1234-5678``)."""
+    m = PHONE_RE.fullmatch(normalize_text(value))
+    return _format_phone(m) if m else None
+
+
+def remove_phones(text: str) -> str:
+    """Blank out phone numbers (same length) so their digits never look like dates or choices."""
+    return PHONE_RE.sub(lambda m: " " * len(m.group(0)), text)
+
+
+def mask_phone(phone: str) -> str:
+    """``010-1234-5678`` → ``010-****-5678``; anything unparseable has every digit masked."""
+    norm = normalize_phone(phone) or extract_phone(phone)
+    if norm:
+        head, middle, tail = norm.split("-")
+        return f"{head}-{'*' * len(middle)}-{tail}"
+    return re.sub(r"\d", "*", phone or "")
+
+
+# ---------------------------------------------------------------------------------------------
+# Names
+# ---------------------------------------------------------------------------------------------
+# Copulas / honorifics that may follow a name. Longest first; stripped at most once.
+_COPULA_SUFFIXES = (
+    "이라고 합니다", "라고 합니다", "이라고 해요", "라고 해요",
+    "입니다", "이에요", "예요", "이고요", "이구요", "인데요", "이고", "인데", "이요",
+)  # fmt: skip
+_NAME_SUFFIXES = (*_COPULA_SUFFIXES, "님", "씨", "요")  # "저는 X..." needs a copula, not an honorific
+_SUFFIX_SET = frozenset(s.replace(" ", "") for s in _NAME_SUFFIXES)
+# A bare "요" is only a name ending on a full (3+ syllable) name: "김민수요" yes, "정말요" no.
+_MIN_STRIPPED = {"요": 3}
+_VERBAL_ENDINGS = ("요", "죠", "까", "니다")  # "정말요", "그렇죠": sentence endings, not names
+# Case particles end a phrase, not a name: "나이는", "정보를", "여기로", "주치의", "소아과".
+# ("을"/"은"/"이"/"가"/"도" are left out: 김가을, 이지은, 최하은 ... end with them.)
+_PARTICLE_ENDINGS = ("는", "를", "에", "의", "로", "와", "과")
+# One particle after an exact stop-word is still that word: "정보를", "남성분", "재진이".
+_STOP_PARTICLES = frozenset("이가은는을를도에의로와과만요분")
+# A name backed only by a weak cue (next to a phone number, "환자 X", a bare reply, "X 선생님")
+# must be a full 3–4 syllable name: two syllables starting with a surname syllable are everyday
+# words far more often than names (정말, 이거, 연락, 문자, 원래, 전문, 안과).
+_WEAK_MIN = 3
+_BARE_FILLERS = frozenset({"저", "저는", "전", "제", "제가"})  # "저 홍길동이요", "제가 김민수예요"
+
+_STRONG_ANCHOR_RE = re.compile(
+    r"(?:이름|성함|환자명|예약자\s*이름|예약자명|예약자)\s*(?:은|는|이|:|=)?\s*(?:요)?\s*[?.,:]?\s*"
+    rf"([{_HANGUL}]+(?:\s*(?:{'|'.join(_NAME_SUFFIXES)}))?)"
+)
+_SELF_INTRO_RE = re.compile(
+    rf"(?<![{_HANGUL}])(?:저는|전|저)\s+([{_HANGUL}]+(?:\s*(?:{'|'.join(_COPULA_SUFFIXES)}))?)"
+)
+_NEXT_WORD_RE = re.compile(rf"\s+([{_HANGUL}]+(?:\s*(?:{'|'.join(_NAME_SUFFIXES)}))?)")  # "김 철수입니다"
+_PATIENT_RE = re.compile(rf"(?<![{_HANGUL}])환자(?:분)?\s*(?:은|는|:)?\s+([{_HANGUL}]+)")
+_WORD_BEFORE_RE = re.compile(rf"(?<![{_HANGUL}])([{_HANGUL}]+)\s*[,/]?\s*$")
+# After a phone number a separator is required: Hangul glued to the digits is a particle or a
+# copula ("010-1234-5678인데 ...", "...이고", "...이랑"), never a name.
+_WORD_AFTER_RE = re.compile(rf"^(?:\s*[,/]\s*|\s+)([{_HANGUL}]+(?:\s*(?:{'|'.join(_NAME_SUFFIXES)}))?)")
+
+
+def _strip_suffix(word: str, suffixes: tuple[str, ...] = _NAME_SUFFIXES) -> tuple[str, bool]:
+    compact = re.sub(r"\s+", "", word)
+    for suffix in suffixes:
+        bare = suffix.replace(" ", "")
+        if compact.endswith(bare) and len(compact) - len(bare) >= _MIN_STRIPPED.get(bare, 1):
+            return compact[: -len(bare)], True
+    return compact, False
+
+
+def _valid_name(candidate: str, lex: Lexicon, *, min_len: int = 2) -> bool:
+    """``min_len``–4 Hangul syllables, a common surname first, no stop-word inside."""
+    if not re.fullmatch(rf"[{_HANGUL}]{{{min_len},4}}", candidate):
+        return False
+    if candidate.endswith(_VERBAL_ENDINGS) or candidate.endswith(_PARTICLE_ENDINGS):
+        return False
+    if candidate in lex.surnames:  # "황보" alone is a surname, not a name
+        return False
+    if candidate in lex.exact_stopwords or (
+        candidate[:-1] in lex.exact_stopwords and candidate[-1] in _STOP_PARTICLES
+    ):
+        return False
+    if any(stop in candidate for stop in lex.name_stopwords):
+        return False
+    compound = len(candidate) >= 3 and candidate[:2] in lex.surnames
+    return compound or candidate[0] in lex.surnames
+
+
+def _bare_reply(text: str, lex: Lexicon) -> str | None:
+    """The name-shaped part of a short reply to "성함이 어떻게 되세요?", or ``None``.
+
+    Accepted shapes: "홍길동(이에요)", "홍 길동", "홍길동 입니다", "네, 홍길동입니다", "저 홍길동이요".
+    Anything else is a sentence, not a name ("이게 뭐예요", "주차 돼요?", "김도윤 선생님이요").
+    """
+    words = re.sub(rf"[^\s{_HANGUL}]", " ", remove_phones(text)).split()
+    if words and (words[0] in _BARE_FILLERS or words[0] in lex.affirmative_tokens):
+        words = words[1:]
+    if len(words) >= 2 and words[0] in lex.surnames:  # "홍 길동", "남궁 민수"
+        words = [words[0] + words[1], *words[2:]]
+    if not words:
+        return None
+    tail = "".join(words[1:])
+    return words[0] + tail if not tail or tail in _SUFFIX_SET else None
+
+
+def name_candidates(text: str, *, expecting_name: bool = False) -> list[str]:
+    """All plausible personal names in ``text``, most reliable pattern first.
+
+    Patterns, strongest first: ``이름은/성함은 X``, ``저는 X입니다/인데요``, the word right before
+    or after a phone number (``홍길동 010-...``), ``환자 X``. Every candidate must start with a
+    common Korean surname (lexicon), contain no stop-word (예약/확인/증상/body parts/...) and not
+    end in a particle, so "허리 통증입니다" or "예약확인 010-..." yield nothing. The explicit
+    patterns accept 2–4 syllables ("이름은 김철이요"); the weak ones need a full 3–4 syllable name.
+    ``expecting_name=True`` (the assistant just asked for the name) also accepts a short reply that
+    is only a name, e.g. ``"홍길동"``, ``"홍길동입니다"`` or ``"네, 홍길동이요"``.
+    """
+    lex = load_lexicon()
+    t = normalize_text(text)
+    found: list[str] = []
+
+    def consider(raw: str, *, need_copula: bool = False, min_len: int = 2) -> None:
+        suffixes = _COPULA_SUFFIXES if need_copula else _NAME_SUFFIXES
+        cand, stripped = _strip_suffix(raw, suffixes)
+        if need_copula and not stripped:
+            return
+        if _valid_name(cand, lex, min_len=min_len) and cand not in found:
+            found.append(cand)
+
+    for m in _STRONG_ANCHOR_RE.finditer(t):
+        head = re.sub(r"\s+", "", m.group(1))
+        spaced = _NEXT_WORD_RE.match(t, m.end()) if head in lex.surnames else None
+        consider(head + spaced.group(1) if spaced else m.group(1))  # "이름은 김 철수입니다"
+    for m in _SELF_INTRO_RE.finditer(t):
+        consider(m.group(1), need_copula=True)
+    for m in PHONE_RE.finditer(t):
+        before = _WORD_BEFORE_RE.search(t[: m.start()])
+        if before:
+            consider(before.group(1), min_len=_WEAK_MIN)
+        after = _WORD_AFTER_RE.search(t[m.end() :])
+        if after:
+            consider(after.group(1), min_len=_WEAK_MIN)
+    for m in _PATIENT_RE.finditer(t):
+        consider(m.group(1), min_len=_WEAK_MIN)
+    if expecting_name:
+        bare = _bare_reply(t, lex)
+        if bare:
+            consider(bare, min_len=_WEAK_MIN)
+    return found
+
+
+def extract_name(text: str, *, expecting_name: bool = False) -> str | None:
+    candidates = name_candidates(text, expecting_name=expecting_name)
+    return candidates[0] if candidates else None
+
+
+_DOCTOR_RE = re.compile(
+    rf"(?<![{_HANGUL}])([{_HANGUL}]{{2,4}})\s*(?:의사\s*선생님|선생님|교수님|원장님|센터장님|전문의|선생|교수|원장|쌤)"
+)
+
+
+def extract_doctor_name(text: str) -> str | None:
+    """A doctor asked for by name ("김도윤 선생님으로 할게요" → 김도윤); same checks as patient names.
+
+    Whether that doctor exists is the repository's call (this only finds a name-shaped word);
+    "여자 선생님", "다른 선생님", "원래 선생님", "소아과 선생님", "주치의 선생님" give ``None``.
+    """
+    lex = load_lexicon()
+    for m in _DOCTOR_RE.finditer(normalize_text(text)):
+        if _valid_name(m.group(1), lex, min_len=_WEAK_MIN):
+            return m.group(1)
+    return None
+
+
+# ---------------------------------------------------------------------------------------------
+# Gender
+# ---------------------------------------------------------------------------------------------
+# "여자 선생님으로" describes the doctor, "여자친구가" someone else: not the patient's gender.
+_NOT_PATIENT = r"(?!\s*(?:의사|선생|원장|교수|전문의|분으로|친구|아이|애))"
+_GENDER_RE = re.compile(rf"(?<![{_HANGUL}])(남|여)(?:자|성){_NOT_PATIENT}")
+_GENDER_FIELD_RE = re.compile(r"성별\s*(?:은|는|이|:)?\s*(남|여)")
+_GENDER_ONLY_RE = re.compile(r"^\s*(남|여)\s*(?:요|이요|입니다)?\s*[.!]?\s*$")
+
+
+def extract_gender(text: str) -> Literal["남", "여"] | None:
+    """``남``/``여`` from "남자입니다", "여성이요", "성별: 남"; ``None`` if absent or contradictory."""
+    t = normalize_text(text)
+    values = {m.group(1) for m in _GENDER_RE.finditer(t)}
+    values |= {m.group(1) for m in _GENDER_FIELD_RE.finditer(t)}
+    only = _GENDER_ONLY_RE.match(t)
+    if only:
+        values.add(only.group(1))
+    if len(values) != 1:
+        return None
+    return "남" if values.pop() == "남" else "여"
+
+
+# ---------------------------------------------------------------------------------------------
+# Numbered choices
+# ---------------------------------------------------------------------------------------------
+_ORDINAL_VALUES = {"첫": 1, "둘": 2, "두": 2, "셋": 3, "세": 3, "넷": 4, "네": 4, "다섯": 5,
+                   "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}  # fmt: skip
+# "첫째 주 화요일", "둘째 날" are calendar positions, not choices ("두 번째 주세요" still is one).
+_NOT_CALENDAR = r"(?!\s*(?:주(?![세시셔])|날|달|해))"
+_ORDINAL_RE = re.compile(
+    rf"(?<![{_HANGUL}])(첫|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:번\s*)?째{_NOT_CALENDAR}"
+)
+_NUMBERED_RE = re.compile(
+    rf"(?<![\d:/.\-~])(\d{{1,2}})\s*번(?!호|지|길|\s*방문)(?:\s*째{_NOT_CALENDAR})?(?!\s*째)"
+)
+_LAST_RE = re.compile(r"마지막|맨\s*끝|맨\s*뒤|끝\s*번")
+# A bare digit is a choice only when no unit follows (3월 / 2일 / 3시 / 30분 / 2주 / 2개 ...).
+_BARE_RE = re.compile(
+    r"(?<![\d:/.\-~])(\d{1,2})(?!\s*(?:\d|[:/.\-~]\s*\d|월|일|시|분|년|주|개|명|살|세|층|호|회|차|박|달|번|"
+    r"kg|cm|원|%|퍼센트))"
+)
+_NEGATED_AFTER_RE = re.compile(
+    r"^\s*(?:번\s*째|번)?\s*(?:이요|요|은|는|거|것)?\s*(?:말고|말구|아니고|아니라|아니(?!면)|대신|빼고|제외|싫)"
+)
+
+
+def parse_option_number(text: str, n_options: int) -> int | None:
+    """1-based choice among ``n_options`` shown options, or ``None``.
+
+    Understands "2번", "2", "두 번째", "첫번째로", "마지막" and corrections ("1번 말고 2번" → 2).
+    Phone numbers and date/time numbers ("3월 2일", "3시") are never choices; out-of-range and
+    ambiguous answers ("1번이랑 2번 중에...") return ``None`` so the caller re-asks.
+    """
+    if n_options <= 0:
+        return None
+    t = remove_phones(normalize_text(text))
+    explicit: list[tuple[int, int, int]] = []  # (start, end, value)
+    explicit += [(m.start(), m.end(), int(m.group(1))) for m in _NUMBERED_RE.finditer(t)]
+    explicit += [(m.start(), m.end(), _ORDINAL_VALUES[m.group(1)]) for m in _ORDINAL_RE.finditer(t)]
+    explicit += [(m.start(), m.end(), n_options) for m in _LAST_RE.finditer(t)]
+    candidates = explicit or [(m.start(), m.end(), int(m.group(1))) for m in _BARE_RE.finditer(t)]
+    values = {v for _, end, v in candidates if not _NEGATED_AFTER_RE.match(t[end:])}
+    if len(values) != 1:
+        return None
+    value = values.pop()
+    return value if 1 <= value <= n_options else None
+
+
+# ---------------------------------------------------------------------------------------------
+# Yes / no
+# ---------------------------------------------------------------------------------------------
+_COUNTER_AFTER = r"(?!\s*(?:번|시|개|명|살|분|째|달|주|가지))"  # "네 번째", "세 시": numerals, not answers
+_QUESTION_RE = re.compile(r"(?:\?|나요|까요|니까|을까|는지요|되나)[\s.!~]*$")
+
+
+@lru_cache(maxsize=4)
+def _answer_matchers(lex: Lexicon) -> tuple[re.Pattern[str], re.Pattern[str], PhraseMatcher, re.Pattern[str]]:
+    def token_re(tokens: tuple[str, ...]) -> re.Pattern[str]:
+        alts = "|".join(re.escape(t) for t in sorted(tokens, key=len, reverse=True))
+        return re.compile(rf"(?<![{_WORD_CHARS}])(?:{alts})+(?![{_WORD_CHARS}]){_COUNTER_AFTER}")
+
+    phrases = PhraseMatcher(
+        [(p, "yes") for p in lex.affirmative_phrases] + [(p, "no") for p in lex.negative_phrases]
+    )
+    negative_patterns = re.compile("|".join(f"(?:{p})" for p in lex.negative_patterns) or r"(?!)")
+    return token_re(lex.affirmative_tokens), token_re(lex.negative_tokens), phrases, negative_patterns
+
+
+def _answer_flags(text: str) -> tuple[bool, bool]:
+    lex = load_lexicon()
+    yes_tokens, no_tokens, phrases, negative_patterns = _answer_matchers(lex)
+    t = normalize_text(text).casefold()
+    labels = {label for hit in phrases.find(t) for label in hit.labels}
+    yes = bool(yes_tokens.search(t)) or "yes" in labels
+    if yes and _QUESTION_RE.search(t):
+        # A question is not consent ("네?" = "pardon?", "확정됐나요?") unless it opens with a clear
+        # yes followed by more words ("네, 근데 주차는 되나요?").
+        opener = yes_tokens.match(t)  # t is already stripped by normalize_text
+        yes = opener is not None and re.match(r"[\s,.!~]+\S", t[opener.end() :]) is not None
+    no = bool(no_tokens.search(t)) or "no" in labels or bool(negative_patterns.search(t))
+    return yes, no
+
+
+def is_affirmative(text: str) -> bool:
+    """Korean "yes" (네/예/응/좋아요/맞아요/그렇게 해주세요/진행해 주세요...).
+
+    Any negative signal wins ("네 취소해 주세요", "안 좋아요"): at a confirmation step an
+    ambiguous answer must never count as consent.
+    """
+    yes, no = _answer_flags(text)
+    return yes and not no
+
+
+def is_negative(text: str) -> bool:
+    """Korean "no" / stop (아니요/아뇨/싫어요/취소/잠깐만요/다른 걸로/안 할게요...)."""
+    return _answer_flags(text)[1]
+
+
+__all__ = [
+    "LEXICON_PATH",
+    "PHONE_RE",
+    "Lexicon",
+    "PhraseHit",
+    "PhraseMatcher",
+    "SymptomWord",
+    "extract_doctor_name",
+    "extract_gender",
+    "extract_name",
+    "extract_phone",
+    "extract_phones",
+    "is_affirmative",
+    "is_negative",
+    "load_lexicon",
+    "mask_phone",
+    "name_candidates",
+    "normalize_phone",
+    "normalize_text",
+    "parse_lexicon",
+    "parse_option_number",
+    "phrase_pattern",
+    "remove_phones",
+]

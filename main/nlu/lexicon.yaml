@@ -1,0 +1,524 @@
+# Deterministic NLU lexicon, used only in degraded mode (no LLM) and by the normalisers.
+#
+# Matching rules (enforced by main/nlu/normalizers.py::load_lexicon):
+#   * Phrases, not syllables: every routing phrase has at least two characters, so a single
+#     syllable such as 목 / 등 / 배 never triggers anything on its own.
+#   * Leftmost-longest matching over *all* phrases at once: "재예약" is not also "예약",
+#     "진료시간" is not also "진료", and "목요일" is never the body part "목".
+#   * Spacing is ignored ("예약 확인" == "예약확인", "진료시간" == "진료 시간"); spaces in the
+#     entries below are only for readability. Latin entries (mri) match whole words only.
+#   * Scores are plain counts of matched phrases, never divided by the length of a list.
+version: 1
+
+# --- Routing: which kind of request is this? ----------------------------------------------------
+intents:
+  # Booking vocabulary. The concrete action (check/cancel/...) is decided by `actions` below;
+  # action phrases also count as reservation evidence.
+  reservation:
+    - 예약
+    - 얘약
+    - 접수
+    - 진료 받고
+    - 진료 받으러
+    - 진료 보고 싶
+    - 진료 보려
+    - 진찰 받
+    - 등록
+    - 내원
+    - 빈 시간
+    - 빈자리
+    - 자리 있
+    - 잡아 주
+    - 잡아줘
+    - 잡고 싶
+    - 잡을 수
+    - 시간 되는
+    - 시간 되시는
+    - 가능한 시간
+    - 가능한 날
+    - 가능한 선생님
+  # Asking which department / doctor fits. Symptom phrases add one point (however many there are).
+  symptom_doctor:
+    - 어느 과
+    - 어떤 과
+    - 무슨 과
+    - 몇 과
+    - 진료과
+    - 과 추천
+    - 어떤 선생님
+    - 어느 선생님
+    - 어떤 의사
+    - 어느 의사
+    - 무슨 의사
+    - 선생님 추천
+    - 의사 추천
+    - 잘하는 선생님
+    - 잘하는 의사
+    - 잘 보는
+    - 잘 보시는
+    - 누가 잘
+    - 증상
+  # Social talk only; it never beats a task intent.
+  greeting:
+    - 안녕
+    - 반갑
+    - 반가워
+    - 고마워
+    - 고맙
+    - 감사
+    - 수고하
+    - 수고 많
+    - 좋은 하루
+    - 좋은 아침
+    - 좋은 저녁
+    - 잘 부탁
+    - 처음 뵙
+    - 하이
+    - 헬로
+    - ㅎㅇ
+
+# Consumed without scoring: a booking that is deferred ("예약하기 전에 ...", "확인하고 예약할게요")
+# is not the request of this message, and a past action ("취소했던 예약") is history, not an action.
+neutral:
+  - 예약하기 전
+  - 예약 전에
+  - 확인하고 예약
+  - 보고 예약
+  - 고 나서 예약
+  - 알려주시면 예약
+  - 취소했던
+  - 취소한
+  - 취소된
+  - 취소됐던
+  - 변경했던
+  - 변경한
+
+actions:
+  check:
+    - 예약 확인
+    - 예약 조회
+    - 예약 내역
+    - 내 예약
+    - 제 예약
+    - 예약했는지
+    - 예약 됐
+    - 예약 됬
+    - 예약 되었
+    - 예약돼 있
+    - 예약되어 있
+    - 예약된 거
+    - 예약한 거
+    - 잡혀 있
+    - 언제였
+    - 몇 시였
+    - 누구였
+    - 였는지
+    - 였더라
+  cancel:
+    - 취소
+    - 캔슬
+    - 예약 삭제
+    - 못 갈 것 같
+    - 못 갈 거 같
+    - 못 가게 되
+    - 못 가겠
+    - 안 갈래
+  change:
+    - 변경
+    - 미루
+    - 미뤄
+    - 미룰
+    - 앞당기
+    - 앞당겨
+    - 앞당길
+    - 늦추
+    - 늦춰
+    - 늦출
+    - 연기하
+    - 연기해
+    - 연기할
+    - 연기 가능
+    - 연기 되
+  rebook:
+    - 재예약
+    - 다시 예약
+    - 예약 다시
+    - 다시 잡
+    - 다시 하고 싶
+    - 또 예약
+    - 같은 의사
+    - 같은 선생님
+    - 같은 분
+    - 이전 선생님
+    - 이전 의사
+    - 지난번 선생님
+    - 전에 봤던
+    - 전에 진료받던
+    - 다니던
+  create:
+    - 새로 예약
+    - 신규 예약
+    - 처음 방문
+    - 첫 방문
+    - 초진
+    - 처음 왔
+    - 처음이
+
+# Generic verbs that pick the action only when the message is already about a booking
+# ("예약했는데 확인 좀", "예약한 거 없애주세요") but are no booking evidence themselves:
+# "진료시간 확인하고 싶어요", "통증 없애고 싶어요", "자세를 바꿀 때 아파요", "약을 바꿔야 하나요?".
+# change/cancel hints outrank a weaker action word ("예약 확인하고 시간 바꾸고 싶어요" = change);
+# the check hint never overrides an action word.
+action_hints:
+  check:
+    - 확인
+    - 조회
+  change:
+    - 바꾸
+    - 바꿔
+    - 바꿀
+    - 수정
+    - 옮기
+    - 옮겨
+    - 옮길
+  cancel:
+    - 없애
+    - 삭제해
+    - 지워 주
+    - 지워줘
+
+# What a booking change moves. A change hint counts as booking evidence when it comes with one of
+# these, a date/time ("금요일로 옮겨 주세요") or a step reply ("다른 선생님으로 바꿔 주세요").
+schedule_words: [시간, 날짜, 일정, 요일, 스케줄, 선생님, 의사]
+
+# "취소하고 다시 잡고 싶어요" = change.
+action_combinations:
+  - {when: [cancel, rebook], then: change}
+  - {when: [cancel, create], then: change}
+
+# Hospital facts. A tie with booking evidence goes to the booking ("주차되나요? 그리고 내일
+# 예약할게요") unless the booking is deferred (see `neutral`).
+info_topics:
+  hours:
+    - 진료시간
+    - 운영시간
+    - 영업시간
+    - 몇 시까지
+    - 몇 시부터
+    - 몇 시에 문
+    - 문 여는
+    - 점심시간
+    - 야간 진료
+  # Open-or-not on a given day ("일요일에 문 열어요?"); "몇 시에 문 여는지" is hours.
+  closed_days:
+    - 휴무
+    - 휴진
+    - 휴일
+    - 연휴
+    - 쉬나요
+    - 쉬어요
+    - 쉬죠
+    - 쉬는지
+    - 쉬세요
+    - 쉽니까
+    - 쉬는 날
+    - 쉬는 요일
+    - 문 닫
+    - 문을 닫
+    - 여나요
+    - 문 열어
+    - 문을 열
+    - 진료하나요
+    - 진료해요
+    - 운영하나요
+    - 영업하나요
+  location:
+    - 주소
+    - 위치
+    - 오시는 길
+    - 찾아가
+    - 가는 길
+    - 가는 방법
+    - 어디에 있
+    - 어디 있
+    - 어디에요
+    - 어디예요
+    - 어딘가요
+    - 어디인가요
+    - 지하철
+  contact:
+    - 연락처
+    - 대표번호
+    - 병원 번호
+    - 병원 전화
+    - 전화 문의
+    - 전화로 문의
+    - 문의 전화
+    - 전화 상담
+    - 전화번호 좀
+    - 전화번호 알려
+    - 전화번호가 뭐
+    - 전화번호가 어떻게
+    - 홈페이지
+    - 홈페이지 주소
+    - 웹사이트
+    - 사이트 주소
+  other:
+    - 주차
+    - 진료비
+    - 비용
+    - 가격
+    - 실비
+    - 보험
+    - 서류
+    - 청구
+    - 진단서
+    - 소견서
+    - 병원 정보
+    - 입원
+    - 면회
+    - mri
+    - ct
+    - 엑스레이
+    - 초음파
+    - 예약 없이
+    - 당일 접수
+    - 당일 진료
+    - 가도 되
+    - 가면 되
+    - 방문해도 되
+    - 방문 가능
+
+# Answer-like phrases while a reservation step is waiting for input (other doctor / other time ...).
+step_replies:
+  - 다른 선생님
+  - 다른 의사
+  - 다른 분
+  - 다른 교수
+  - 다른 시간
+  - 다른 날
+  - 다른 요일
+  - 다른 걸로
+  - 여자 선생님
+  - 남자 선생님
+  - 여자 의사
+  - 남자 의사
+  - 아무나
+  - 아무 선생님
+  - 아무 때나
+  - 아무 시간
+  - 상관없
+  - 가장 빠른
+  - 제일 빠른
+  - 빠른 시간
+  - 빠른 날
+  - 그만할
+  - 그만 할
+  # "I don't know" is still an answer to "어떤 증상이세요?" / "원하시는 날짜가 있으세요?".
+  - 모르겠
+  - 몰라요
+  - 모름
+  - 글쎄
+
+# --- Yes / no ------------------------------------------------------------------------------------
+answers:
+  # One-syllable answers only count as a whole word (never inside 예약 / 네 번째 / 아니면).
+  # Quoted: YAML 1.1 would read yes/no as booleans.
+  affirmative_tokens: [네, 예, 응, 넵, 넹, 옙, 웅, 그래, ㅇㅇ, ㅇㅋ, 오케이, 'ok', 'okay', 'yes']
+  affirmative_phrases:
+    - 좋아요
+    - 좋습니다
+    - 좋아
+    - 맞아요
+    - 맞습니다
+    - 맞아
+    - 맞네요
+    - 그렇게 해
+    - 그렇게 할게
+    - 그걸로
+    - 그것으로
+    - 진행
+    - 확정
+    - 부탁드려
+    - 부탁합니다
+    - 부탁해
+    - 예약해 주
+    - 예약할게
+    - 알겠습니다
+    - 알겠어요
+    - 그래요
+    - 그럴게요
+    - 동의
+  negative_tokens: [아니, 아뇨, 노노, ㄴㄴ, 그만, 'no', 'nope']
+  negative_phrases:
+    - 아니요
+    - 아니오
+    - 아뇨
+    - 아닙니다
+    - 아니에요
+    - 아니야
+    - 싫어
+    - 싫습니다
+    - 취소
+    - 잠깐
+    - 잠시만
+    - 다른 걸로
+    - 다른 거
+    - 다른 시간
+    - 다른 날
+    - 다른 선생님
+    - 다음에
+    - 나중에
+    - 그만할
+    - 그만 할
+    - 그만해
+    - 그만두
+    - 그만 두
+    - 그만요
+    - 됐어요
+    - 필요 없
+    - 말고
+  # Generic negation of a verb ("안 돼요", "못 해요", "하지 마세요", "좋지 않아요").
+  negative_patterns:
+    - '(?<![가-힣])(?:안|못)\s*(?:해|할|하|돼|되|좋|맞|갈|가요|가고)'
+    - '지\s*(?:마|말|않)'
+
+# --- Names ---------------------------------------------------------------------------------------
+names:
+  # Weak name patterns ("저는 X인데요", "X 010-...") require one of these common surnames.
+  # Common surnames only: rare one-syllable surnames that are also everyday words (어떻게, 사람,
+  # 가능, 모두, 시간, 감사 ...) are left out on purpose; the LLM path handles rare surnames.
+  surnames: [김, 이, 박, 최, 정, 강, 조, 윤, 장, 임, 한, 오, 서, 신, 권, 황, 안, 송, 전, 홍,
+             유, 고, 문, 양, 손, 배, 백, 허, 남, 심, 노, 하, 곽, 성, 차, 주, 우, 구, 민, 류,
+             나, 진, 지, 엄, 채, 원, 천, 방, 공, 현, 함, 변, 염, 여, 추, 도, 소, 석, 선, 설,
+             마, 길, 연, 위, 표, 명, 기, 반, 라, 왕, 금, 옥, 육, 인, 맹, 제, 탁, 국, 은, 편,
+             용, 예, 경, 봉, 황보, 남궁, 제갈, 선우, 독고, 사공, 서문]
+  # A candidate containing one of these words is not a name (body parts / symptoms / department
+  # names from the `symptoms` section are rejected too).
+  stopwords: [예약, 재예약, 확인, 조회, 취소, 변경, 문의, 환자, 본인, 보호자, 증상, 통증, 진료, 진찰,
+              접수, 처음, 초진, 방문, 안녕, 감사, 고마, 선생님, 의사, 교수, 원장, 전문의, 병원,
+              외과, 내과, 신경과, 의학과, 전화, 번호, 연락처, 핸드폰, 휴대폰, 오늘, 내일, 모레, 글피,
+              오전, 오후, 저녁, 아침, 점심, 이번, 다음, 지금, 나중, 주말, 평일, 요일, 남자, 여자,
+              이름, 성함, 가능, 불가, 내역, 시간, 날짜, 학생, 대학생, 신입생, 주부,
+              직장인, 회사원, 엄마, 아빠, 남편, 아내, 아들, 어머니, 아버지, 할머니, 할아버지, 부탁,
+              괜찮, 그렇, 사람, 다른, 같은, 전에, 이전, 지난, 유명, 수술, 재활, 치료, 검사, 결과]
+  # Words that are also a common name or the start of one (김재진, 이수정, 정도윤, 정보람, 남성우,
+  # 편도윤, 전신영): rejected only as the whole candidate, alone or with one particle ("정보를",
+  # "남성분"). This also overrides the substring rule for words derived from the symptoms section.
+  exact_stopwords: [수정, 가능, 진행, 확정, 상관, 재진, 정도, 정보, 남성, 여성, 편도, 전신]
+
+# --- Symptoms ------------------------------------------------------------------------------------
+symptoms:
+  # canonical body part -> aliases. One-syllable parts (목/등/배/...) only count when paired
+  # with a symptom word; multi-syllable parts may stand alone ("무릎 때문에요" -> "무릎").
+  body_parts:
+    무릎: [무릎, 무릎 관절, 슬관절]
+    어깨: [어깨, 어깨 관절, 견관절]
+    허리: [허리, 요추]
+    목: [목, 뒷목, 목덜미, 경추]
+    등: [등, 등짝, 날개뼈, 견갑골]
+    발목: [발목]
+    손목: [손목]
+    팔꿈치: [팔꿈치]
+    손: [손, 손가락]
+    발: [발, 발바닥, 발뒤꿈치, 뒤꿈치]
+    팔: [팔, 팔뚝]
+    다리: [다리, 종아리, 허벅지]
+    엉덩이: [엉덩이, 골반, 고관절, 꼬리뼈]
+    머리: [머리, 골]
+    가슴: [가슴]
+    배: [배, 아랫배, 윗배]
+    위: [위, 위장]
+    명치: [명치]
+    속: [속]
+    관절: [관절]
+    척추: [척추]
+    턱: [턱]
+    얼굴: [얼굴]
+    온몸: [온몸, 전신, 몸]
+    눈: [눈]
+    귀: [귀]
+  # Predicates that pair with a body part ("무릎이 너무 아파요" -> "무릎 통증").
+  # standalone: whether the word alone (no body part) is still a useful symptom phrase.
+  symptom_words:
+    통증: {standalone: false, stems: [아프, 아파, 아픈, 아팠, 아퍼, 아플, 아픔, 통증, 쑤시, 쑤셔, 쑤심, 욱신, 시큰, 찌릿, 쿡쿡, 콕콕, 결리, 결려, 결림, 지끈, 띵하, 띵해]}
+    저림: {standalone: true, stems: [저리, 저려, 저림, 저린]}
+    뻐근함: {standalone: false, stems: [뻐근, 뻣뻣, 굳어, 굳는, 당기, 당겨, 땡기, 땡겨]}
+    부기: {standalone: true, stems: [붓고, 붓기, 부었, 부어, 부은, 부종, 퉁퉁]}
+    시림: {standalone: false, stems: [시리, 시려, 시린]}
+    염좌: {standalone: true, stems: [삐끗, 삐었, 삐어, 접질, 겹질, 염좌]}
+    골절: {standalone: true, stems: [부러졌, 부러진, 부러져, 골절, 금이 갔, 금 갔]}
+    부상: {standalone: true, stems: [다쳤, 다치, 다친, 부상, 넘어져, 넘어졌, 부딪]}
+    소리: {standalone: false, stems: [뚝뚝, 딱딱 소리]}
+    마비: {standalone: true, stems: [마비, 감각이 없, 감각이 둔]}
+    떨림: {standalone: true, stems: [떨려, 떨림, 떨리]}
+    쓰림: {standalone: false, stems: [쓰리, 쓰려, 쓰림, 쓰린]}
+    가려움: {standalone: true, stems: [가려, 가렵, 간지러]}
+    불편감: {standalone: false, stems: [불편, 안 좋, 좋지 않]}
+    움직임 제한: {standalone: false, stems: [안 올라, 못 올리, 안 굽혀, 안 구부려, 안 펴, 안 돌아가, 움직이기 힘들, 움직이기 어렵]}
+  # "body symptom" pairs with a better-known name.
+  pair_canonical:
+    머리 통증: 두통
+    배 통증: 복통
+    속 쓰림: 속쓰림
+    위 쓰림: 속쓰림
+    속 불편감: 소화불량
+    손 떨림: 손떨림
+  # A body part followed by one of these is explicitly fine ("무릎은 괜찮은데 허리가 아파요").
+  negations: [괜찮, 멀쩡, 안 아프, 문제 없, 이상 없, 나았]
+  # Symptom / condition terms that stand on their own.  canonical -> aliases.
+  conditions:
+    두통: [두통]
+    편두통: [편두통]
+    어지럼증: [어지럼, 어지러, 어지런, 어질어질, 현기증, 빙빙 돌]
+    요통: [요통]
+    복통: [복통]
+    속쓰림: [속쓰림]
+    소화불량: [소화불량, 소화가 안, 소화 안, 소화가 잘 안, 더부룩, 체했, 체한, 체기]
+    역류성 식도염: [역류성 식도염, 신물, 위산 역류]
+    구토: [구토, 토했, 토할, 토하]
+    메스꺼움: [메스꺼, 메슥, 울렁, 구역질]
+    설사: [설사]
+    변비: [변비]
+    기침: [기침]
+    가래: [가래]
+    콧물: [콧물, 코막힘, 코가 막]
+    발열: [열이 나, 열이 있, 열이 많, 열이 좀, 열도 있, 열도 나, 열도 좀, 열나, 열감, 미열, 고열, 발열]
+    피로감: [피곤, 피로, 무기력, 기운이 없]
+    몸살: [몸살]
+    감기: [감기]
+    인후통: [목이 따끔, 목이 칼칼, 인후통, 목감기, 편도]
+    숨참: [숨이 차, 숨차]
+    알레르기: [알레르기, 알러지, 비염, 두드러기]
+    불면증: [불면, 잠이 안 와, 잠을 못, 수면장애, 수면 장애]
+    기억력 저하: [기억력, 건망증, 깜빡깜빡, 깜박깜박]
+    손떨림: [손떨림, 수전증]
+    오십견: [오십견, 동결견]
+    회전근개 파열: [회전근개]
+    테니스엘보: [테니스 엘보, 골프 엘보]
+    손목터널증후군: [손목 터널, 수근관]
+    허리디스크: [허리 디스크, 요추 디스크, 추간판]
+    목디스크: [목 디스크, 경추 디스크]
+    디스크: [디스크]
+    척추관 협착증: [협착증, 협착]
+    척추측만증: [척추 측만, 측만]
+    거북목: [거북목, 일자목]
+    관절염: [관절염, 퇴행성 관절]
+    좌골신경통: [좌골 신경통]
+    신경통: [신경통]
+    대상포진: [대상포진]
+    안면마비: [안면 마비, 구안와사]
+    당뇨: [당뇨]
+    고혈압: [고혈압, 혈압이 높]
+    갑상선 질환: [갑상선]
+    치매: [치매]
+    파킨슨병: [파킨슨]
+  # Services people ask for; not symptoms, but they tell the recommender where to look.
+  services:
+    건강검진: [건강검진, 종합검진, 검진]
+    내시경: [내시경]
+    도수치료: [도수치료, 도수 치료]
+    물리치료: [물리치료, 물리 치료]
+    신경차단술: [신경차단, 신경 차단]
+    체형 교정: [체형 교정, 자세 교정]
+    재활 치료: [재활 치료, 수술 후 재활, 재활 운동, 재활]
