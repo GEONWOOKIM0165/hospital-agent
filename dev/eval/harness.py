@@ -26,7 +26,7 @@ from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 from pydantic_settings.exceptions import SettingsError
 
-from dev.eval.datasets import REFERENCE_NOW
+from dev.eval.datasets import REFERENCE_NOW, split_dir
 from main.clock import FrozenClock
 from main.config import REPO_ROOT, Settings, get_settings
 from main.infra.cache import CachedEmbedder, CachedStructuredLLM, CacheStore
@@ -41,6 +41,15 @@ MODES: tuple[Mode, ...] = ("rules", "live", "replay")
 
 EVAL_DIR = Path(__file__).resolve().parent
 CACHE_DIR = EVAL_DIR / "cache"
+
+
+def cache_dir_for(split: str) -> Path:
+    """``cache/`` for the main split, ``cache/<split>/`` otherwise. The store only reads the
+    ``*.jsonl`` files directly inside its directory, so a split's entries never mix with (or get
+    pruned by) another split's run."""
+    split_dir(split)  # validates the name
+    return CACHE_DIR if split == "main" else CACHE_DIR / split
+
 
 # Pinned so cache keys never depend on the machine (see module docstring).
 PINNED_SETTINGS: dict[str, Any] = {
@@ -334,6 +343,7 @@ class EvalContext:
     settings: Settings
     clock: FrozenClock
     store: CacheStore | None = None
+    split: str = "main"
     workers: int = 1
     limit: int | None = None
     inner_llm: StructuredLLM | None = None
@@ -394,13 +404,14 @@ def build_context(
     inner_llm: StructuredLLM | None = None,
     inner_embedder: Embedder | None = None,
     settings: Settings | None = None,
+    split: str = "main",
 ) -> EvalContext:
     from dev.eval.store import JsonlCacheStore
 
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}; expected one of {MODES}")
     if mode != "rules" and store is None:
-        store = JsonlCacheStore(cache_dir or CACHE_DIR)
+        store = JsonlCacheStore(cache_dir or cache_dir_for(split))
     if settings is None:
         # A fake inner client (tests) needs no key even in "live" (record) mode.
         settings = eval_settings("replay" if (mode == "live" and inner_llm is not None) else mode)
@@ -409,6 +420,7 @@ def build_context(
         settings=settings,
         clock=reference_clock(),
         store=store,
+        split=split,
         workers=workers if workers is not None else (8 if mode == "live" else 1),
         limit=limit,
         inner_llm=inner_llm,
@@ -432,6 +444,7 @@ __all__ = [
     "SingleFlightLLM",
     "Variant",
     "build_context",
+    "cache_dir_for",
     "eval_settings",
     "make_backends",
     "reference_clock",

@@ -65,13 +65,18 @@ def load_baseline(path: Path) -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def check(results: dict[str, Any], baseline: dict[str, Any]) -> list[str]:
-    """Human-readable problems (empty list = pass). Metrics of stages that did not run are skipped."""
+def check(results: dict[str, Any], baseline: dict[str, Any], *, compare_metrics: bool = True) -> list[str]:
+    """Human-readable problems (empty list = pass). Metrics of stages that did not run are skipped.
+
+    ``compare_metrics=False`` checks the gates only: the recorded values belong to the main split, so
+    comparing another split (the holdout) with them would be meaningless, while the gates are
+    requirements on every split."""
     current = flatten(results)
     ran = {".".join(k.split(".")[:2]) for k in current}
     tolerance = float(baseline.get("tolerance", 0.0))
     problems: list[str] = []
-    for key, spec in sorted((baseline.get("metrics") or {}).items()):
+    recorded = (baseline.get("metrics") or {}) if compare_metrics else {}
+    for key, spec in sorted(recorded.items()):
         if ".".join(key.split(".")[:2]) not in ran:
             continue
         if key not in current:

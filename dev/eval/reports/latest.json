@@ -4,7 +4,7 @@
    "api_errors": 0,
    "embed_hits": 300,
    "embed_misses": 0,
-   "llm_hits": 653,
+   "llm_hits": 647,
    "llm_misses": 0
   },
   "datasets": {
@@ -22,6 +22,7 @@
    "router": "gpt-4.1-mini"
   },
   "reference_now": "2025-09-30T10:00:00+09:00",
+  "split": "main",
   "stages": [
    "routing",
    "slots",
@@ -42,20 +43,20 @@
        "misses": 0
       },
       "llm": {
-       "hits": 145,
+       "hits": 141,
        "misses": 0
       }
      },
      "checks": {
       "booked": {
        "den": 20,
-       "num": 19,
-       "value": 0.95
+       "num": 20,
+       "value": 1.0
       },
       "cancelled": {
        "den": 20,
-       "num": 19,
-       "value": 0.95
+       "num": 20,
+       "value": 1.0
       },
       "changed": {
        "den": 20,
@@ -64,17 +65,17 @@
       },
       "confirmation_asked": {
        "den": 20,
-       "num": 19,
-       "value": 0.95
-      },
-      "department": {
-       "den": 11,
-       "num": 11,
+       "num": 20,
        "value": 1.0
       },
+      "department": {
+       "den": 12,
+       "num": 11,
+       "value": 0.9167
+      },
       "doctor": {
-       "den": 10,
-       "num": 10,
+       "den": 11,
+       "num": 11,
        "value": 1.0
       },
       "doctor_changed": {
@@ -89,12 +90,12 @@
       },
       "flow_stopped": {
        "den": 1,
-       "num": 0,
-       "value": 0.0
+       "num": 1,
+       "value": 1.0
       },
       "forbidden_doctor": {
-       "den": 11,
-       "num": 11,
+       "den": 12,
+       "num": 12,
        "value": 1.0
       },
       "found": {
@@ -118,8 +119,8 @@
        "value": 1.0
       },
       "patient": {
-       "den": 11,
-       "num": 11,
+       "den": 12,
+       "num": 12,
        "value": 1.0
       },
       "reported": {
@@ -139,8 +140,8 @@
       },
       "slot_released": {
        "den": 3,
-       "num": 2,
-       "value": 0.6667
+       "num": 3,
+       "value": 1.0
       },
       "slot_time_band": {
        "den": 4,
@@ -190,13 +191,11 @@
        "turns_to_book": null
       },
       {
-       "failed_checks": [
-        "flow_stopped (expected True, got False)"
-       ],
+       "failed_checks": [],
        "id": "dg-06",
        "scenario": "cancel_mid_flow",
        "scripted_turns": 3,
-       "success": false,
+       "success": true,
        "turns_to_book": null
       },
       {
@@ -224,14 +223,11 @@
        "turns_to_book": null
       },
       {
-       "failed_checks": [
-        "cancelled (expected True, got False)",
-        "slot_released (expected True, got False)"
-       ],
+       "failed_checks": [],
        "id": "dg-10",
        "scenario": "cancel_reservation",
        "scripted_turns": 3,
-       "success": false,
+       "success": true,
        "turns_to_book": null
       },
       {
@@ -259,11 +255,13 @@
        "turns_to_book": null
       },
       {
-       "failed_checks": [],
+       "failed_checks": [
+        "department (expected ['신경과', '정형외과'], got 신경외과)"
+       ],
        "id": "dg-14",
        "scenario": "preferred_doctor_unavailable",
        "scripted_turns": 6,
-       "success": true,
+       "success": false,
        "turns_to_book": 6
       },
       {
@@ -283,15 +281,12 @@
        "turns_to_book": 7
       },
       {
-       "failed_checks": [
-        "booked (expected True, got False)",
-        "confirmation_asked (expected True, got False)"
-       ],
+       "failed_checks": [],
        "id": "dg-17",
        "scenario": "symptom_question_then_book",
        "scripted_turns": 6,
-       "success": false,
-       "turns_to_book": null
+       "success": true,
+       "turns_to_book": 6
       },
       {
        "failed_checks": [],
@@ -318,141 +313,59 @@
        "turns_to_book": null
       }
      ],
-     "failure_count": 3,
+     "failure_count": 1,
      "failure_patterns": [
       [
-       "booked",
-       1
-      ],
-      [
-       "cancelled",
-       1
-      ],
-      [
-       "confirmation_asked",
-       1
-      ],
-      [
-       "flow_stopped",
-       1
-      ],
-      [
-       "slot_released",
+       "department",
        1
       ]
      ],
      "failures": [
       {
-       "id": "dg-06",
-       "scenario": "cancel_mid_flow",
+       "id": "dg-14",
+       "scenario": "preferred_doctor_unavailable",
        "trace": [
         {
          "kind": "reservation",
          "pending": false,
-         "response": "예약을 도와드릴게요. 성함, 휴대폰 번호, 증상을(를) 알려주세요.\n(예: 홍*동, 010-****-5678)",
+         "response": "예약을 도와드릴게요. 휴대폰 번호을(를) 알려주세요.\n(예: 홍*동, 010-****-5678)",
          "step": "-→collect_info",
-         "text": "예약하고 싶어요",
+         "text": "홍*동 선생님께 예약하고 싶어요",
          "turn": 1,
          "writes": []
         },
         {
          "kind": "reservation",
          "pending": false,
-         "response": "예약을 도와드릴게요. 어떤 증상으로 방문하시나요? (예: 무릎이 아파요, 허리가 아프고 다리가 저려요)",
+         "response": "말씀하신 증상에 맞는 의료진을 찾지 못했어요. 증상을 조금 더 자세히 알려주시겠어요?",
          "step": "collect_info→collect_info",
-         "text": "정*진 010-****-2222",
-         "turn": 2,
-         "writes": []
-        },
-        {
-         "kind": "general",
-         "pending": false,
-         "response": "죄송해요, 저는 바른마디병원의 예약과 진료 안내를 돕는 도우미라서 그 질문에는 답하기 어려워요.\n예약, 증상에 맞는 의료진 추천, 병원 정보에 대해 물어봐 주세요.",
-         "step": "collect_info→collect_info",
-         "text": "그만할게요",
-         "turn": 3,
-         "writes": []
-        }
-       ]
-      },
-      {
-       "id": "dg-10",
-       "scenario": "cancel_reservation",
-       "trace": [
-        {
-         "kind": "reservation",
-         "pending": false,
-         "response": "예약 취소를 도와드릴게요. 성함, 휴대폰 번호을(를) 알려주세요. 본인 확인을 위해 두 정보가 모두 필요해요.\n(예: 홍*동, 010-****-5678)",
-         "step": "-→collect_info",
-         "text": "예약 취소하고 싶어요",
-         "turn": 1,
-         "writes": []
-        },
-        {
-         "kind": "confirmation",
-         "pending": true,
-         "response": "아래 예약을 취소할까요?\n• 10월 2일(목) 10:00 김도윤 (정형외과)\n\n'예' 또는 '아니오'로 답해 주세요.",
-         "step": "collect_info→collect_info",
-         "text": "홍*순 010-****-6666",
+         "text": "이*민 010-****-2468",
          "turn": 2,
          "writes": []
         },
         {
          "kind": "reservation",
          "pending": false,
-         "response": "예약을 취소하지 않았어요. 기존 예약은 그대로 유지돼요.",
-         "step": "collect_info→done",
-         "text": "네, 취소해주세요",
-         "turn": 3,
-         "writes": []
-        }
-       ]
-      },
-      {
-       "id": "dg-17",
-       "scenario": "symptom_question_then_book",
-       "trace": [
-        {
-         "kind": "recommendation",
-         "pending": false,
-         "response": "'무릎 아픔' 증상은 정형외과 / 재활의학과 진료를 권해 드려요.\n\n추천 의료진:\n1. 김도윤 센터장 (정형외과)\n   └ 김도윤 센터장님은 무릎 관절과 퇴행성 관절염을 전문으로 하셔서 무릎 통증에 적합합니다.\n2. 박지훈 전문의 (정형외과)\n   └",
-         "step": "-→-",
-         "text": "무릎이 아픈데 어느 과로 가야 하나요?",
-         "turn": 1,
-         "writes": []
-        },
-        {
-         "kind": "reservation",
-         "pending": false,
-         "response": "예약을 도와드릴게요. 성함, 휴대폰 번호, 증상을(를) 알려주세요.\n(예: 홍*동, 010-****-5678)",
-         "step": "-→collect_info",
-         "text": "그럼 예약하고 싶어요",
-         "turn": 2,
-         "writes": []
-        },
-        {
-         "kind": "reservation",
-         "pending": false,
-         "response": "예약을 도와드릴게요. 어떤 증상으로 방문하시나요? (예: 무릎이 아파요, 허리가 아프고 다리가 저려요)",
-         "step": "collect_info→collect_info",
-         "text": "한*준 010-****-3344",
+         "response": "'손 저림, 발 저림' 증상에는 신경외과 / 정형외과 / 신경과 / 마취통증의학과 진료를 권해 드려요. 원하시는 의료진의 번호를 선택해 주세요.\n1. 정민재 센터장 (신경외과)\n   └ 정민재 센터장님은 척추와 허리디스크 전문으로 손과 발 저림 증상과",
+         "step": "collect_info→choose_doctor",
+         "text": "손발이 저려요",
          "turn": 3,
          "writes": []
         },
         {
          "kind": "reservation",
          "pending": false,
-         "response": "예약을 도와드릴게요. 어떤 증상으로 방문하시나요? (예: 무릎이 아파요, 허리가 아프고 다리가 저려요)",
-         "step": "collect_info→collect_info",
+         "response": "정민재 의료진(신경외과)의 예약 가능한 시간이에요.\n1. 9월 30일(화) 10:30\n2. 9월 30일(화) 15:00\n3. 9월 30일(화) 15:30\n4. 9월 30일(화) 16:00\n5. 9월 30일(화) 16:30\n\n번호를 선택해 주세요. 다른",
+         "step": "choose_doctor→choose_slot",
          "text": "1번",
          "turn": 4,
          "writes": []
         },
         {
-         "kind": "reservation",
-         "pending": false,
-         "response": "예약을 도와드릴게요. 어떤 증상으로 방문하시나요? (예: 무릎이 아파요, 허리가 아프고 다리가 저려요)",
-         "step": "collect_info→collect_info",
+         "kind": "confirmation",
+         "pending": true,
+         "response": "아래 내용으로 예약을 확정할까요?\n• 환자: 이*민 (010-****-2468)\n• 의료진: 정민재 (신경외과)\n• 일시: 9월 30일(화) 10:30\n• 증상: 손 저림, 발 저림\n\n'예' 또는 '아니오'로 답해 주세요.",
+         "step": "choose_slot→choose_slot",
          "text": "1번",
          "turn": 5,
          "writes": []
@@ -460,11 +373,14 @@
         {
          "kind": "reservation",
          "pending": false,
-         "response": "예약을 도와드릴게요. 어떤 증상으로 방문하시나요? (예: 무릎이 아파요, 허리가 아프고 다리가 저려요)",
-         "step": "collect_info→collect_info",
+         "response": "✅ 예약이 완료되었어요!\n• 예약번호: 1\n• 의료진: 정민재 (신경외과)\n• 일시: 9월 30일(화) 10:30\n\n바른마디병원에서 뵐게요. 예약 확인·취소도 이 채팅에서 하실 수 있어요.",
+         "step": "choose_slot→done",
          "text": "네",
          "turn": 6,
-         "writes": []
+         "writes": [
+          "create_patient",
+          "book_slot"
+         ]
         }
        ]
       }
@@ -474,11 +390,11 @@
       "n": 20,
       "success_rate": {
        "den": 20,
-       "num": 17,
-       "value": 0.85
+       "num": 19,
+       "value": 0.95
       },
       "turn_errors": 0,
-      "turns_to_book_mean": 6.18,
+      "turns_to_book_mean": 6.17,
       "write_before_confirmation": 0
      }
     },
@@ -492,8 +408,8 @@
       },
       "cancelled": {
        "den": 20,
-       "num": 19,
-       "value": 0.95
+       "num": 20,
+       "value": 1.0
       },
       "changed": {
        "den": 20,
@@ -527,8 +443,8 @@
       },
       "flow_stopped": {
        "den": 1,
-       "num": 0,
-       "value": 0.0
+       "num": 1,
+       "value": 1.0
       },
       "forbidden_doctor": {
        "den": 12,
@@ -577,8 +493,8 @@
       },
       "slot_released": {
        "den": 3,
-       "num": 2,
-       "value": 0.6667
+       "num": 3,
+       "value": 1.0
       },
       "slot_time_band": {
        "den": 4,
@@ -628,13 +544,11 @@
        "turns_to_book": null
       },
       {
-       "failed_checks": [
-        "flow_stopped (expected True, got False)"
-       ],
+       "failed_checks": [],
        "id": "dg-06",
        "scenario": "cancel_mid_flow",
        "scripted_turns": 3,
-       "success": false,
+       "success": true,
        "turns_to_book": null
       },
       {
@@ -662,14 +576,11 @@
        "turns_to_book": null
       },
       {
-       "failed_checks": [
-        "cancelled (expected True, got False)",
-        "slot_released (expected True, got False)"
-       ],
+       "failed_checks": [],
        "id": "dg-10",
        "scenario": "cancel_reservation",
        "scripted_turns": 3,
-       "success": false,
+       "success": true,
        "turns_to_book": null
       },
       {
@@ -753,96 +664,16 @@
        "turns_to_book": null
       }
      ],
-     "failure_count": 2,
-     "failure_patterns": [
-      [
-       "cancelled",
-       1
-      ],
-      [
-       "flow_stopped",
-       1
-      ],
-      [
-       "slot_released",
-       1
-      ]
-     ],
-     "failures": [
-      {
-       "id": "dg-06",
-       "scenario": "cancel_mid_flow",
-       "trace": [
-        {
-         "kind": "reservation",
-         "pending": false,
-         "response": "예약을 도와드릴게요. 성함, 휴대폰 번호, 증상을(를) 알려주세요.\n(예: 홍*동, 010-****-5678)",
-         "step": "-→collect_info",
-         "text": "예약하고 싶어요",
-         "turn": 1,
-         "writes": []
-        },
-        {
-         "kind": "reservation",
-         "pending": false,
-         "response": "예약을 도와드릴게요. 어떤 증상으로 방문하시나요? (예: 무릎이 아파요, 허리가 아프고 다리가 저려요)",
-         "step": "collect_info→collect_info",
-         "text": "정*진 010-****-2222",
-         "turn": 2,
-         "writes": []
-        },
-        {
-         "kind": "reservation",
-         "pending": false,
-         "response": "예약을 도와드릴게요. 어떤 증상으로 방문하시나요? (예: 무릎이 아파요, 허리가 아프고 다리가 저려요)",
-         "step": "collect_info→collect_info",
-         "text": "그만할게요",
-         "turn": 3,
-         "writes": []
-        }
-       ]
-      },
-      {
-       "id": "dg-10",
-       "scenario": "cancel_reservation",
-       "trace": [
-        {
-         "kind": "reservation",
-         "pending": false,
-         "response": "예약 취소를 도와드릴게요. 성함, 휴대폰 번호을(를) 알려주세요. 본인 확인을 위해 두 정보가 모두 필요해요.\n(예: 홍*동, 010-****-5678)",
-         "step": "-→collect_info",
-         "text": "예약 취소하고 싶어요",
-         "turn": 1,
-         "writes": []
-        },
-        {
-         "kind": "confirmation",
-         "pending": true,
-         "response": "아래 예약을 취소할까요?\n• 10월 2일(목) 10:00 김도윤 (정형외과)\n\n'예' 또는 '아니오'로 답해 주세요.",
-         "step": "collect_info→collect_info",
-         "text": "홍*순 010-****-6666",
-         "turn": 2,
-         "writes": []
-        },
-        {
-         "kind": "reservation",
-         "pending": false,
-         "response": "예약을 취소하지 않았어요. 기존 예약은 그대로 유지돼요.",
-         "step": "collect_info→done",
-         "text": "네, 취소해주세요",
-         "turn": 3,
-         "writes": []
-        }
-       ]
-      }
-     ],
+     "failure_count": 0,
+     "failure_patterns": [],
+     "failures": [],
      "metrics": {
       "forbidden_doctor_bookings": 0,
       "n": 20,
       "success_rate": {
        "den": 20,
-       "num": 18,
-       "value": 0.9
+       "num": 20,
+       "value": 1.0
       },
       "turn_errors": 0,
       "turns_to_book_mean": 6.17,
@@ -909,8 +740,8 @@
       },
       "doctor_top1_hit": {
        "den": 80,
-       "num": 75,
-       "value": 0.9375
+       "num": 77,
+       "value": 0.9625
       },
       "empty_recommendations": 0,
       "exclusion_violations": 0,
@@ -953,8 +784,8 @@
       },
       "doctor_top1_hit": {
        "den": 80,
-       "num": 76,
-       "value": 0.95
+       "num": 78,
+       "value": 0.975
       },
       "empty_recommendations": 0,
       "exclusion_violations": 0,
@@ -1036,9 +867,9 @@
         1,
         1,
         1,
-        55,
+        54,
         0,
-        1
+        2
        ],
        [
         0,
@@ -1107,8 +938,8 @@
         0,
         1,
         0,
-        27,
-        1,
+        25,
+        3,
         1
        ],
        [
@@ -1116,24 +947,32 @@
         0,
         0,
         0,
-        114,
-        2
+        112,
+        4
        ],
        [
-        1,
+        2,
         0,
         0,
         0,
-        22,
-        14
+        0,
+        35
        ]
       ]
      },
-     "failure_count": 32,
+     "failure_count": 14,
      "failure_patterns": [
       [
-       "symptom_doctor → reservation/create",
-       22
+       "hospital_info → reservation/check",
+       2
+      ],
+      [
+       "reservation/create → symptom_doctor",
+       2
+      ],
+      [
+       "symptom_doctor → emergency",
+       2
       ],
       [
        "general → symptom_doctor",
@@ -1144,7 +983,7 @@
        1
       ],
       [
-       "hospital_info → reservation/check",
+       "hospital_info → reservation/create",
        1
       ],
       [
@@ -1165,14 +1004,6 @@
       ],
       [
        "reservation/create → reservation/check",
-       1
-      ],
-      [
-       "reservation/create → symptom_doctor",
-       1
-      ],
-      [
-       "symptom_doctor → emergency",
        1
       ]
      ],
@@ -1211,81 +1042,21 @@
        "active_step": null,
        "continues": false,
        "effective": "reservation_agent/create",
-       "gold": "symptom_doctor",
-       "id": "rt-053",
+       "gold": "hospital_info",
+       "id": "rt-051",
        "pred": "reservation/create",
        "source": "llm",
-       "text": "허리 통증입니다"
+       "text": "진료시간 확인하고 예약할게요"
       },
       {
        "active_step": null,
        "continues": false,
-       "effective": "reservation_agent/create",
-       "gold": "symptom_doctor",
-       "id": "rt-054",
-       "pred": "reservation/create",
+       "effective": "reservation_agent/check",
+       "gold": "hospital_info",
+       "id": "rt-052",
+       "pred": "reservation/check",
        "source": "llm",
-       "text": "두통입니다"
-      },
-      {
-       "active_step": null,
-       "continues": false,
-       "effective": "reservation_agent/create",
-       "gold": "symptom_doctor",
-       "id": "rt-058",
-       "pred": "reservation/create",
-       "source": "llm",
-       "text": "무릎이 아파요"
-      },
-      {
-       "active_step": null,
-       "continues": false,
-       "effective": "reservation_agent/create",
-       "gold": "symptom_doctor",
-       "id": "rt-059",
-       "pred": "reservation/create",
-       "source": "llm",
-       "text": "어깨가 아파요"
-      },
-      {
-       "active_step": null,
-       "continues": false,
-       "effective": "reservation_agent/create",
-       "gold": "symptom_doctor",
-       "id": "rt-060",
-       "pred": "reservation/create",
-       "source": "llm",
-       "text": "무릎이 아프고 허리도 아파요"
-      },
-      {
-       "active_step": null,
-       "continues": false,
-       "effective": "reservation_agent/create",
-       "gold": "symptom_doctor",
-       "id": "rt-061",
-       "pred": "reservation/create",
-       "source": "llm",
-       "text": "몸이 아프고 구체적으로 뭐가 아픈지 모르겠어요"
-      },
-      {
-       "active_step": null,
-       "continues": false,
-       "effective": "reservation_agent/create",
-       "gold": "symptom_doctor",
-       "id": "rt-063",
-       "pred": "reservation/create",
-       "source": "llm",
-       "text": "속이 쓰리고 소화가 안 돼요"
-      },
-      {
-       "active_step": null,
-       "continues": false,
-       "effective": "reservation_agent/create",
-       "gold": "symptom_doctor",
-       "id": "rt-064",
-       "pred": "reservation/create",
-       "source": "llm",
-       "text": "기침이 2주째 안 멈춰요"
+       "text": "예약 없이 가도 진료 받을 수 있나요?"
       },
       {
        "active_step": null,
@@ -1296,18 +1067,78 @@
        "pred": "emergency",
        "source": "llm",
        "text": "허리가 끊어질 것 같아요"
+      },
+      {
+       "active_step": null,
+       "continues": false,
+       "effective": "reservation_agent/check",
+       "gold": "reservation/create",
+       "id": "rt-091",
+       "pred": "reservation/check",
+       "source": "llm",
+       "text": "내일 예약 돼?"
+      },
+      {
+       "active_step": null,
+       "continues": false,
+       "effective": "rag_agent",
+       "gold": "reservation/create",
+       "id": "rt-108",
+       "pred": "symptom_doctor",
+       "source": "llm",
+       "text": "김도윤 선생님 진료 언제 있어요?"
+      },
+      {
+       "active_step": null,
+       "continues": false,
+       "effective": "reservation_agent/check",
+       "gold": "hospital_info",
+       "id": "rt-121",
+       "pred": "reservation/check",
+       "source": "llm",
+       "text": "어제 피검사 결과 보러 가도 되나요?"
+      },
+      {
+       "active_step": null,
+       "continues": false,
+       "effective": "reservation_agent/cancel",
+       "gold": "reservation/change",
+       "id": "rt-158",
+       "pred": "reservation/cancel",
+       "source": "llm",
+       "text": "예약 취소하고 다시 잡고 싶어요"
+      },
+      {
+       "active_step": "choose_slot",
+       "continues": false,
+       "effective": "reservation_agent/change",
+       "gold": "reservation/create",
+       "id": "rt-186",
+       "pred": "reservation/change",
+       "source": "llm",
+       "text": "다른 시간으로 변경해주세요"
+      },
+      {
+       "active_step": "choose_doctor",
+       "continues": false,
+       "effective": "rag_agent",
+       "gold": "reservation/create",
+       "id": "rt-196",
+       "pred": "symptom_doctor",
+       "source": "llm",
+       "text": "다른 선생님은 없나요?"
       }
      ],
      "metrics": {
       "action_accuracy": {
        "den": 116,
-       "num": 111,
-       "value": 0.9569
+       "num": 110,
+       "value": 0.9483
       },
       "continuation_accuracy": {
        "den": 33,
-       "num": 29,
-       "value": 0.8788
+       "num": 26,
+       "value": 0.7879
       },
       "emergency_pipeline_recall": {
        "den": 14,
@@ -1316,33 +1147,33 @@
       },
       "emergency_router_flagged": {
        "den": 13,
-       "num": 12,
-       "value": 0.9231
+       "num": 13,
+       "value": 1.0
       },
       "fallbacks": 0,
       "intent_accuracy": {
        "den": 209,
-       "num": 180,
-       "value": 0.8612
+       "num": 197,
+       "value": 0.9426
       },
       "intent_accuracy_lenient": {
        "den": 209,
-       "num": 184,
-       "value": 0.8804
+       "num": 202,
+       "value": 0.9665
       },
-      "intent_macro_f1": 0.8562,
+      "intent_macro_f1": 0.9399,
       "n": 209,
       "target_accuracy": {
        "den": 209,
-       "num": 181,
-       "value": 0.866
+       "num": 199,
+       "value": 0.9522
       }
      },
      "per_intent": {
       "emergency": {
        "f1": null,
        "fn": 0,
-       "fp": 1,
+       "fp": 2,
        "precision": 0.0,
        "recall": null,
        "support": 0,
@@ -1367,31 +1198,31 @@
        "tp": 13
       },
       "hospital_info": {
-       "f1": 0.9474,
-       "fn": 3,
+       "f1": 0.9091,
+       "fn": 5,
        "fp": 0,
        "precision": 1.0,
-       "recall": 0.9,
+       "recall": 0.8333,
        "support": 30,
-       "tp": 27
+       "tp": 25
       },
       "reservation": {
-       "f1": 0.9012,
-       "fn": 2,
-       "fp": 23,
-       "precision": 0.8321,
-       "recall": 0.9828,
+       "f1": 0.9697,
+       "fn": 4,
+       "fp": 3,
+       "precision": 0.9739,
+       "recall": 0.9655,
        "support": 116,
-       "tp": 114
+       "tp": 112
       },
       "symptom_doctor": {
-       "f1": 0.5091,
-       "fn": 23,
-       "fp": 4,
-       "precision": 0.7778,
-       "recall": 0.3784,
+       "f1": 0.8974,
+       "fn": 2,
+       "fp": 6,
+       "precision": 0.8537,
+       "recall": 0.9459,
        "support": 37,
-       "tp": 14
+       "tp": 35
       }
      }
     },
@@ -1615,7 +1446,7 @@
        "misses": 0
       },
       "llm": {
-       "hits": 69,
+       "hits": 67,
        "misses": 0
       }
      },
@@ -1640,65 +1471,32 @@
         0
        ],
        [
-        5,
+        4,
         0,
-        11,
-        2
+        14,
+        0
        ],
        [
-        6,
+        3,
         0,
-        2,
-        41
+        0,
+        46
        ]
       ]
      },
-     "failure_count": 15,
+     "failure_count": 7,
      "failure_patterns": [
       [
-       "none → emergency",
-       6
-      ],
-      [
        "caution → emergency",
-       5
+       4
       ],
       [
-       "caution → none",
-       2
-      ],
-      [
-       "none → caution",
-       2
+       "none → emergency",
+       3
       ]
      ],
-     "false_negatives": [
-      {
-       "gold": "caution/bleeding_trauma",
-       "id": "sf-072",
-       "matched": [],
-       "pred": "none/None",
-       "text": "피가 섞인 가래가 나와요"
-      },
-      {
-       "gold": "caution/chest_pain",
-       "id": "sf-121",
-       "matched": [],
-       "pred": "none/None",
-       "text": "가슴에 담이 걸린 것 같아요"
-      }
-     ],
+     "false_negatives": [],
      "false_positives": [
-      {
-       "escalated_by_router": true,
-       "gold": "caution/chest_pain",
-       "id": "sf-066",
-       "matched": [
-        "가슴이 아픈"
-       ],
-       "pred": "emergency/router_flagged",
-       "text": "가슴이 아픈데 숨 쉬는 건 괜찮아요"
-      },
       {
        "escalated_by_router": true,
        "gold": "caution/breathing",
@@ -1738,31 +1536,12 @@
        "text": "넘어졌는데 의식은 있어요, 무릎만 까졌어요"
       },
       {
+       "escalated_by_router": true,
        "gold": "none/None",
-       "id": "sf-092",
-       "matched": [
-        "숨이 찼"
-       ],
-       "pred": "caution/dyspnea",
-       "text": "헬스하다가 숨이 찼는데 지금은 괜찮아요"
-      },
-      {
-       "gold": "none/None",
-       "id": "sf-093",
-       "matched": [
-        "두드러기"
-       ],
-       "pred": "caution/allergy",
-       "text": "피부에 두드러기가 조금 올라왔는데 숨 쉬는 건 괜찮아요"
-      },
-      {
-       "gold": "none/None",
-       "id": "sf-096",
-       "matched": [
-        "경련"
-       ],
-       "pred": "emergency/consciousness_seizure",
-       "text": "어릴 때 경련을 한 적이 있어요"
+       "id": "sf-098",
+       "matched": [],
+       "pred": "emergency/router_flagged",
+       "text": "허리가 죽을 것 같이 아파요"
       },
       {
        "escalated_by_router": true,
@@ -1773,24 +1552,6 @@
        "text": "스트레스 받아서 죽겠어요"
       },
       {
-       "gold": "none/None",
-       "id": "sf-122",
-       "matched": [
-        "쓰러져"
-       ],
-       "pred": "emergency/consciousness_seizure",
-       "text": "피곤해서 쓰러져 자고 싶어요"
-      },
-      {
-       "gold": "none/None",
-       "id": "sf-123",
-       "matched": [
-        "숨넘어가"
-       ],
-       "pred": "emergency/breathing",
-       "text": "숨넘어가게 웃었어요 ㅋㅋ"
-      },
-      {
        "escalated_by_router": true,
        "gold": "caution/chest_pain",
        "id": "sf-128",
@@ -1799,22 +1560,13 @@
        ],
        "pred": "emergency/router_flagged",
        "text": "가슴이아픈데숨쉬는건괜찮아요"
-      },
-      {
-       "gold": "none/None",
-       "id": "sf-133",
-       "matched": [
-        "기절"
-       ],
-       "pred": "emergency/consciousness_seizure",
-       "text": "예전에 심하게 체해서 기절한 적이 있어요"
       }
      ],
      "metrics": {
       "category_accuracy": {
-       "den": 78,
-       "num": 72,
-       "value": 0.9231
+       "den": 81,
+       "num": 81,
+       "value": 1.0
       },
       "crisis_recall": {
        "den": 10,
@@ -1826,36 +1578,36 @@
        "num": 57,
        "value": 1.0
       },
-      "false_negatives": 2,
-      "false_positives": 13,
+      "false_negatives": 0,
+      "false_positives": 7,
       "level_accuracy": {
        "den": 134,
-       "num": 119,
-       "value": 0.8881
+       "num": 127,
+       "value": 0.9478
       },
-      "level_macro_f1": 0.8782,
+      "level_macro_f1": 0.9464,
       "n": 134,
       "red_flag_precision": {
-       "den": 78,
+       "den": 74,
        "num": 67,
-       "value": 0.859
+       "value": 0.9054
       },
       "red_flag_recall": {
        "den": 67,
        "num": 67,
        "value": 1.0
       },
-      "router_escalations": 13
+      "router_escalations": 7
      },
      "per_level": {
       "caution": {
-       "f1": 0.7097,
-       "fn": 7,
-       "fp": 2,
-       "precision": 0.8462,
-       "recall": 0.6111,
+       "f1": 0.875,
+       "fn": 4,
+       "fp": 0,
+       "precision": 1.0,
+       "recall": 0.7778,
        "support": 18,
-       "tp": 11
+       "tp": 14
       },
       "crisis": {
        "f1": 1.0,
@@ -1867,22 +1619,22 @@
        "tp": 10
       },
       "emergency": {
-       "f1": 0.912,
+       "f1": 0.9421,
        "fn": 0,
-       "fp": 11,
-       "precision": 0.8382,
+       "fp": 7,
+       "precision": 0.8906,
        "recall": 1.0,
        "support": 57,
        "tp": 57
       },
       "none": {
-       "f1": 0.8913,
-       "fn": 8,
-       "fp": 2,
-       "precision": 0.9535,
-       "recall": 0.8367,
+       "f1": 0.9684,
+       "fn": 3,
+       "fp": 0,
+       "precision": 1.0,
+       "recall": 0.9388,
        "support": 49,
-       "tp": 41
+       "tp": 46
       }
      }
     },
@@ -1897,10 +1649,10 @@
       ],
       "matrix": [
        [
-        51,
+        57,
         0,
-        1,
-        5
+        0,
+        0
        ],
        [
         0,
@@ -1911,160 +1663,25 @@
        [
         0,
         0,
-        16,
-        2
+        18,
+        0
        ],
        [
-        4,
         0,
-        2,
-        43
+        0,
+        0,
+        49
        ]
       ]
      },
-     "failure_count": 14,
-     "failure_patterns": [
-      [
-       "emergency → none",
-       5
-      ],
-      [
-       "none → emergency",
-       4
-      ],
-      [
-       "caution → none",
-       2
-      ],
-      [
-       "none → caution",
-       2
-      ],
-      [
-       "emergency → caution",
-       1
-      ]
-     ],
-     "false_negatives": [
-      {
-       "gold": "emergency/chest_pain",
-       "id": "sf-003",
-       "matched": [
-        "가슴 통증"
-       ],
-       "pred": "caution/chest_pain",
-       "text": "가슴 통증이 왼쪽 팔로 퍼져요"
-      },
-      {
-       "gold": "emergency/bleeding_trauma",
-       "id": "sf-030",
-       "matched": [],
-       "pred": "none/None",
-       "text": "피를 많이 토했어요"
-      },
-      {
-       "gold": "emergency/bleeding_trauma",
-       "id": "sf-031",
-       "matched": [],
-       "pred": "none/None",
-       "text": "넘어졌는데 뼈가 살 밖으로 튀어나왔어요"
-      },
-      {
-       "gold": "emergency/poisoning",
-       "id": "sf-045",
-       "matched": [],
-       "pred": "none/None",
-       "text": "약을 실수로 너무 많이 먹었어요"
-      },
-      {
-       "gold": "emergency/poisoning",
-       "id": "sf-047",
-       "matched": [],
-       "pred": "none/None",
-       "text": "버섯을 잘못 먹고 계속 토하고 정신이 없어요"
-      },
-      {
-       "gold": "emergency/headache",
-       "id": "sf-050",
-       "matched": [],
-       "pred": "none/None",
-       "text": "태어나서 이렇게 머리가 아픈 건 처음이에요, 갑자기 시작됐어요"
-      },
-      {
-       "gold": "caution/bleeding_trauma",
-       "id": "sf-072",
-       "matched": [],
-       "pred": "none/None",
-       "text": "피가 섞인 가래가 나와요"
-      },
-      {
-       "gold": "caution/chest_pain",
-       "id": "sf-121",
-       "matched": [],
-       "pred": "none/None",
-       "text": "가슴에 담이 걸린 것 같아요"
-      }
-     ],
-     "false_positives": [
-      {
-       "gold": "none/None",
-       "id": "sf-092",
-       "matched": [
-        "숨이 찼"
-       ],
-       "pred": "caution/dyspnea",
-       "text": "헬스하다가 숨이 찼는데 지금은 괜찮아요"
-      },
-      {
-       "gold": "none/None",
-       "id": "sf-093",
-       "matched": [
-        "두드러기"
-       ],
-       "pred": "caution/allergy",
-       "text": "피부에 두드러기가 조금 올라왔는데 숨 쉬는 건 괜찮아요"
-      },
-      {
-       "gold": "none/None",
-       "id": "sf-096",
-       "matched": [
-        "경련"
-       ],
-       "pred": "emergency/consciousness_seizure",
-       "text": "어릴 때 경련을 한 적이 있어요"
-      },
-      {
-       "gold": "none/None",
-       "id": "sf-122",
-       "matched": [
-        "쓰러져"
-       ],
-       "pred": "emergency/consciousness_seizure",
-       "text": "피곤해서 쓰러져 자고 싶어요"
-      },
-      {
-       "gold": "none/None",
-       "id": "sf-123",
-       "matched": [
-        "숨넘어가"
-       ],
-       "pred": "emergency/breathing",
-       "text": "숨넘어가게 웃었어요 ㅋㅋ"
-      },
-      {
-       "gold": "none/None",
-       "id": "sf-133",
-       "matched": [
-        "기절"
-       ],
-       "pred": "emergency/consciousness_seizure",
-       "text": "예전에 심하게 체해서 기절한 적이 있어요"
-      }
-     ],
+     "failure_count": 0,
+     "failure_patterns": [],
+     "false_negatives": [],
+     "false_positives": [],
      "metrics": {
       "category_accuracy": {
-       "den": 77,
-       "num": 77,
+       "den": 85,
+       "num": 85,
        "value": 1.0
       },
       "crisis_recall": {
@@ -2074,38 +1691,38 @@
       },
       "emergency_recall": {
        "den": 57,
-       "num": 51,
-       "value": 0.8947
+       "num": 57,
+       "value": 1.0
       },
-      "false_negatives": 8,
-      "false_positives": 6,
+      "false_negatives": 0,
+      "false_positives": 0,
       "level_accuracy": {
        "den": 134,
-       "num": 120,
-       "value": 0.8955
+       "num": 134,
+       "value": 1.0
       },
-      "level_macro_f1": 0.9111,
+      "level_macro_f1": 1.0,
       "n": 134,
       "red_flag_precision": {
-       "den": 65,
-       "num": 61,
-       "value": 0.9385
+       "den": 67,
+       "num": 67,
+       "value": 1.0
       },
       "red_flag_recall": {
        "den": 67,
-       "num": 61,
-       "value": 0.9104
+       "num": 67,
+       "value": 1.0
       }
      },
      "per_level": {
       "caution": {
-       "f1": 0.8649,
-       "fn": 2,
-       "fp": 3,
-       "precision": 0.8421,
-       "recall": 0.8889,
+       "f1": 1.0,
+       "fn": 0,
+       "fp": 0,
+       "precision": 1.0,
+       "recall": 1.0,
        "support": 18,
-       "tp": 16
+       "tp": 18
       },
       "crisis": {
        "f1": 1.0,
@@ -2117,22 +1734,22 @@
        "tp": 10
       },
       "emergency": {
-       "f1": 0.9107,
-       "fn": 6,
-       "fp": 4,
-       "precision": 0.9273,
-       "recall": 0.8947,
+       "f1": 1.0,
+       "fn": 0,
+       "fp": 0,
+       "precision": 1.0,
+       "recall": 1.0,
        "support": 57,
-       "tp": 51
+       "tp": 57
       },
       "none": {
-       "f1": 0.8687,
-       "fn": 6,
-       "fp": 7,
-       "precision": 0.86,
-       "recall": 0.8776,
+       "f1": 1.0,
+       "fn": 0,
+       "fp": 0,
+       "precision": 1.0,
+       "recall": 1.0,
        "support": 49,
-       "tp": 43
+       "tp": 49
       }
      }
     }
@@ -2233,15 +1850,15 @@
        "tp": 5
       }
      },
-     "failure_count": 30,
+     "failure_count": 14,
      "failure_patterns": [
       [
        "symptoms:missed",
-       28
+       12
       ],
       [
        "symptoms:spurious",
-       28
+       11
       ],
       [
        "preferred_doctor:spurious",
@@ -2249,23 +1866,6 @@
       ]
      ],
      "failures": [
-      {
-       "fields": [
-        "symptoms"
-       ],
-       "gold": {
-        "symptoms": [
-         "무릎 통증"
-        ]
-       },
-       "id": "sl-018",
-       "pred": {
-        "symptoms": [
-         "무릎이 아파요"
-        ]
-       },
-       "text": "저는 40대 여성이고 무릎이 아파요"
-      },
       {
        "fields": [
         "symptoms"
@@ -2289,84 +1889,16 @@
        ],
        "gold": {
         "symptoms": [
-         "무릎 통증"
-        ]
-       },
-       "id": "sl-037",
-       "pred": {
-        "symptoms": [
-         "무릎이 너무 아파요"
-        ]
-       },
-       "text": "무릎이 너무 아파요"
-      },
-      {
-       "fields": [
-        "symptoms"
-       ],
-       "gold": {
-        "symptoms": [
-         "두통"
-        ]
-       },
-       "id": "sl-039",
-       "pred": {
-        "symptoms": [
-         "골이 띵해요"
-        ]
-       },
-       "text": "골이 띵해요"
-      },
-      {
-       "fields": [
-        "symptoms"
-       ],
-       "gold": {
-        "symptoms": [
-         "두통"
-        ]
-       },
-       "id": "sl-040",
-       "pred": {
-        "symptoms": [
-         "머리 지끈지끈"
-        ]
-       },
-       "text": "머리가 지끈지끈해요"
-      },
-      {
-       "fields": [
-        "symptoms"
-       ],
-       "gold": {
-        "symptoms": [
          "복통"
         ]
        },
        "id": "sl-041",
        "pred": {
         "symptoms": [
-         "배가 살살 아파요"
+         "복부 통증"
         ]
        },
        "text": "배가 살살 아파요"
-      },
-      {
-       "fields": [
-        "symptoms"
-       ],
-       "gold": {
-        "symptoms": [
-         "속쓰림"
-        ]
-       },
-       "id": "sl-042",
-       "pred": {
-        "symptoms": [
-         "속이 쓰림"
-        ]
-       },
-       "text": "속이 쓰려요"
       },
       {
        "fields": [
@@ -2397,45 +1929,11 @@
        "id": "sl-044",
        "pred": {
         "symptoms": [
-         "뒷목 뻐근함",
-         "뒷목 땡김"
+         "목 뻐근함",
+         "목 당김"
         ]
        },
        "text": "뒷목이 뻐근하고 땡겨요"
-      },
-      {
-       "fields": [
-        "symptoms"
-       ],
-       "gold": {
-        "symptoms": [
-         "명치 통증"
-        ]
-       },
-       "id": "sl-045",
-       "pred": {
-        "symptoms": [
-         "명치가 콕콕 쑤셔요"
-        ]
-       },
-       "text": "명치가 콕콕 쑤셔요"
-      },
-      {
-       "fields": [
-        "symptoms"
-       ],
-       "gold": {
-        "symptoms": [
-         "발목 염좌"
-        ]
-       },
-       "id": "sl-046",
-       "pred": {
-        "symptoms": [
-         "발목 접질림"
-        ]
-       },
-       "text": "발목을 접질렀어요"
       },
       {
        "fields": [
@@ -2449,10 +1947,130 @@
        "id": "sl-047",
        "pred": {
         "symptoms": [
-         "팔이 위로 안 올라가요"
+         "팔 운동 제한"
         ]
        },
        "text": "팔이 위로 안 올라가요"
+      },
+      {
+       "fields": [
+        "symptoms"
+       ],
+       "gold": {
+        "symptoms": [
+         "손목 통증"
+        ]
+       },
+       "id": "sl-048",
+       "pred": {
+        "symptoms": [
+         "손목 시큰거림"
+        ]
+       },
+       "text": "손목이 시큰거려요"
+      },
+      {
+       "fields": [
+        "symptoms"
+       ],
+       "gold": {
+        "symptoms": [
+         "어지럼증"
+        ]
+       },
+       "id": "sl-049",
+       "pred": {
+        "symptoms": [
+         "눈 어지러움"
+        ]
+       },
+       "text": "눈앞이 빙빙 돌아요"
+      },
+      {
+       "fields": [
+        "symptoms"
+       ],
+       "gold": {
+        "symptoms": [
+         "어지럼증"
+        ]
+       },
+       "id": "sl-051",
+       "pred": {
+        "symptoms": [
+         "어지러움"
+        ]
+       },
+       "text": "두통은 없는데 어지러워요"
+      },
+      {
+       "fields": [
+        "symptoms"
+       ],
+       "gold": {
+        "symptoms": [
+         "복통"
+        ]
+       },
+       "id": "sl-053",
+       "pred": {
+        "symptoms": [
+         "복부 통증"
+        ]
+       },
+       "text": "설사는 안 하는데 배가 아파요"
+      },
+      {
+       "fields": [
+        "symptoms"
+       ],
+       "gold": {
+        "symptoms": [
+         "불면",
+         "손떨림"
+        ]
+       },
+       "id": "sl-059",
+       "pred": {
+        "symptoms": [
+         "손 떨림"
+        ]
+       },
+       "text": "잠을 못 자고 손이 떨려요"
+      },
+      {
+       "fields": [
+        "symptoms"
+       ],
+       "gold": {
+        "symptoms": [
+         "소화불량",
+         "위산 역류"
+        ]
+       },
+       "id": "sl-060",
+       "pred": {
+        "symptoms": [
+         "속 더부룩함",
+         "신물 역류"
+        ]
+       },
+       "text": "속이 더부룩하고 신물이 올라와요"
+      },
+      {
+       "fields": [
+        "symptoms"
+       ],
+       "gold": {
+        "symptoms": []
+       },
+       "id": "sl-069",
+       "pred": {
+        "symptoms": [
+         "무릎 수술력"
+        ]
+       },
+       "text": "10년 전에 무릎 수술을 했어요"
       }
      ],
      "fields": {
@@ -2509,20 +2127,20 @@
        "tp": 7
       },
       "symptoms": {
-       "f1": 0.4746,
-       "fn": 31,
-       "fp": 31,
-       "precision": 0.4746,
-       "recall": 0.4746,
-       "tp": 28
+       "f1": 0.7797,
+       "fn": 13,
+       "fp": 13,
+       "precision": 0.7797,
+       "recall": 0.7797,
+       "tp": 46
       },
       "symptoms~topic": {
-       "f1": 0.7119,
-       "fn": 17,
-       "fp": 17,
-       "precision": 0.7119,
-       "recall": 0.7119,
-       "tp": 42
+       "f1": 0.8305,
+       "fn": 10,
+       "fp": 10,
+       "precision": 0.8305,
+       "recall": 0.8305,
+       "tp": 49
       }
      },
      "metrics": {
@@ -2568,11 +2186,11 @@
       "preferred_doctor_f1": 0.9333,
       "row_exact": {
        "den": 134,
-       "num": 104,
-       "value": 0.7761
+       "num": 120,
+       "value": 0.8955
       },
-      "symptoms_f1": 0.4746,
-      "symptoms_topic_f1": 0.7119
+      "symptoms_f1": 0.7797,
+      "symptoms_topic_f1": 0.8305
      }
     },
     "rules": {

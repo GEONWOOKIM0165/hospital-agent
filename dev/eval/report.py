@@ -30,6 +30,8 @@ HEADLINE = {
     "dialogs": ("success_rate", "write_before_confirmation", "turns_to_book_mean"),
 }
 VARIANT_TITLES = {"rules": "규칙(rules)", "llm": "LLM"}
+SPLIT_TITLES = {"main": "main 평가셋(개발용)", "holdout": "holdout 평가셋(블라인드)"}
+GAP_FLAG = 0.10  # a main−holdout gap above 10 percentage points is flagged in the generalisation table
 
 
 def fmt(value: Any) -> str:
@@ -106,6 +108,73 @@ def _patterns(body: dict[str, Any], variant: str) -> str:
     return "실패 패턴: " + ", ".join(f"`{k}` ×{v}" for k, v in pats[:10])
 
 
+def _rate(body: dict[str, Any] | None, variant: str, key: str) -> tuple[float | None, str]:
+    """(comparable rate, cell text) of one headline metric. Ratios and scores (F1) compare as they
+    are; integer counts (false positives, violations) as a share of the stage's rows, because the two
+    splits have different sizes; means (``*_mean``, a turn count) are shown but not compared."""
+    if body is None or variant not in (body.get("variants") or {}):
+        return None, "–"
+    metrics = body["variants"][variant]["metrics"]
+    value = metrics.get(key)
+    if isinstance(value, dict) and "value" in value:
+        return value["value"], fmt(value)
+    if isinstance(value, float) and not key.endswith("_mean"):
+        return value, fmt(value)
+    n = metrics.get("n")
+    if isinstance(value, int) and not isinstance(value, bool) and isinstance(n, int) and n:
+        return value / n, f"{value} ({value / n:.1%})"
+    return None, fmt(value)
+
+
+def _gap(main: float | None, holdout: float | None) -> str:
+    if main is None or holdout is None:
+        return "–"
+    gap = round((main - holdout) * 100, 6)
+    text = f"{gap:+.1f}pp"
+    return f"⚠️ {text}" if abs(gap) > GAP_FLAG * 100 else text
+
+
+def _source(results: dict[str, Any]) -> str:
+    meta = results["meta"]
+    limit = f" · --limit {meta['limit']}" if meta.get("limit") else ""
+    return f"`{meta['mode']}`{limit} ({sum(meta.get('datasets', {}).values())}행)"
+
+
+def generalization_section(results: dict[str, Any], compare: dict[str, Any]) -> list[str]:
+    """Headline metrics of the main split next to the holdout's, per variant, with the gap in
+    percentage points (main − holdout; ⚠️ above ``GAP_FLAG``). Same table in both reports."""
+    by_split = {r["meta"].get("split", "main"): r for r in (results, compare)}
+    main, holdout = by_split.get("main"), by_split.get("holdout")
+    if main is None or holdout is None:
+        return []
+    header = ["단계", "지표"]
+    for v in ("rules", "llm"):
+        header += [f"main {VARIANT_TITLES[v]}", f"holdout {VARIANT_TITLES[v]}", "격차"]
+    rows: list[list[Any]] = []
+    flagged = 0
+    for name, keys in HEADLINE.items():
+        mb, hb = main["stages"].get(name), holdout["stages"].get(name)
+        if mb is None and hb is None:
+            continue
+        for key in keys:
+            row: list[Any] = [name, key]
+            for v in ("rules", "llm"):
+                (mr, mt), (hr, ht) = _rate(mb, v, key), _rate(hb, v, key)
+                gap = _gap(mr, hr)
+                flagged += gap.startswith("⚠️")
+                row += [mt, ht, gap]
+            rows.append(row)
+    return [
+        "## 일반화 — main(개발용) vs holdout(블라인드)",
+        "",
+        f"main {_source(main)} · holdout {_source(holdout)}. 격차 = main − holdout(%p), "
+        f"건수 지표는 행 수 대비 비율로 비교해요. ⚠️ = 10%p 초과 {flagged}건.",
+        "",
+        *_table(header, rows),
+        "",
+    ]
+
+
 def _stage_section(name: str, body: dict[str, Any]) -> list[str]:
     out = [f"## {STAGE_TITLES[name]}", ""]
     if body.get("skipped", {}).get("ids"):
@@ -169,13 +238,21 @@ def _stage_section(name: str, body: dict[str, Any]) -> list[str]:
     return out
 
 
-def render_markdown(results: dict[str, Any]) -> str:
+def render_markdown(results: dict[str, Any], compare: dict[str, Any] | None = None) -> str:
+    """``compare``: the other split's results (adds the generalisation table at the top)."""
     meta = results["meta"]
+    split = meta.get("split", "main")
     lines = [
-        "# 평가 리포트 — hospital-agent v2",
+        "# 평가 리포트 — hospital-agent v2" + (f" · {SPLIT_TITLES[split]}" if split != "main" else ""),
         "",
-        f"- 모드: `{meta['mode']}` · 기준 시각 `{meta['reference_now']}` (FrozenClock) · 저장소: 메모리(샘플 병원)",
+        f"- 모드: `{meta['mode']}` · 평가셋: `{split}` · 기준 시각 `{meta['reference_now']}` (FrozenClock) · "
+        "저장소: 메모리(샘플 병원)",
     ]
+    if split != "main":
+        lines.append(
+            "- ⚠️ **블라인드 평가셋** — 일반화 측정용이에요. 여기 실패 사례로 시스템을 고치지 말고, "
+            "고칠 때는 main 평가셋에 새 문장을 추가하세요."
+        )
     if meta.get("models"):
         mm = meta["models"]
         source = "실제 API 호출 + JSONL 캐시 기록" if meta["mode"] == "live" else "JSONL 캐시 재생"
@@ -199,12 +276,14 @@ def render_markdown(results: dict[str, Any]) -> str:
         )
     if meta.get("limit"):
         lines.append(f"- ⚠️ `--limit {meta['limit']}` 부분 실행")
+    split_flag = f" --split {split}" if split != "main" else ""
     lines += [
-        "- 재현: `python -m dev.eval --mode replay --stage all` (오프라인·결정적), 회귀 검사: `--check`",
-        "",
-        "## 요약",
+        f"- 재현: `python -m dev.eval --mode replay --stage all{split_flag}` (오프라인·결정적), 회귀 검사: `--check`",
         "",
     ]
+    if compare is not None:
+        lines += generalization_section(results, compare)
+    lines += ["## 요약", ""]
     rows = []
     for name, body in results["stages"].items():
         for key in HEADLINE[name]:
@@ -223,14 +302,36 @@ def dumps_json(results: dict[str, Any]) -> str:
     return json.dumps(results, ensure_ascii=False, indent=1, sort_keys=True, default=str) + "\n"
 
 
-def write_reports(results: dict[str, Any], md_path: Path) -> tuple[Path, Path]:
+def load_results(path: Path) -> dict[str, Any] | None:
+    """A results JSON written by ``write_reports`` (``None`` if absent or not a results file)."""
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and "meta" in data and "stages" in data else None
+
+
+def write_reports(
+    results: dict[str, Any], md_path: Path, compare: dict[str, Any] | None = None
+) -> tuple[Path, Path]:
+    """``compare``: the other split's results, for the generalisation table (see ``render_markdown``)."""
     md_path.parent.mkdir(parents=True, exist_ok=True)
     json_path = md_path.with_suffix(".json")
     with md_path.open("w", encoding="utf-8", newline="\n") as fh:
-        fh.write(render_markdown(results))
+        fh.write(render_markdown(results, compare))
     with json_path.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write(dumps_json(results))
     return md_path, json_path
 
 
-__all__ = ["dumps_json", "fmt", "render_markdown", "write_reports"]
+__all__ = [
+    "GAP_FLAG",
+    "dumps_json",
+    "fmt",
+    "generalization_section",
+    "load_results",
+    "render_markdown",
+    "write_reports",
+]

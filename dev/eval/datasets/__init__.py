@@ -12,6 +12,11 @@ from pathlib import Path
 from typing import Any
 
 DATASET_DIR = Path(__file__).resolve().parent
+HOLDOUT_DIR = DATASET_DIR / "holdout"
+
+# Evaluation splits: ``main`` is the development set (failures there may be used to fix the system);
+# ``holdout`` was written blind and is never used for tuning (see ``holdout/README.md``).
+SPLITS = ("main", "holdout")
 
 # Every relative date in slots/dialogs was resolved against this instant (a Tuesday; weeks start on Monday).
 REFERENCE_NOW = "2025-09-30T10:00:00+09:00"
@@ -48,16 +53,25 @@ ACTIVE_STEPS = (
 )
 
 
-def dataset_path(name: str) -> Path:
+def split_dir(split: str) -> Path:
+    # module globals are read at call time (tests point DATASET_DIR at a temporary folder)
+    if split == "main":
+        return DATASET_DIR
+    if split == "holdout":
+        return HOLDOUT_DIR
+    raise ValueError(f"unknown split {split!r}; expected one of {SPLITS}")
+
+
+def dataset_path(name: str, split: str = "main") -> Path:
     if name not in DATASETS:
         raise ValueError(f"unknown dataset {name!r}; expected one of {DATASETS}")
-    return DATASET_DIR / f"{name}.jsonl"
+    return split_dir(split) / f"{name}.jsonl"
 
 
-def load(name: str) -> list[dict[str, Any]]:
+def load(name: str, split: str = "main") -> list[dict[str, Any]]:
     """Read one JSONL dataset (UTF-8, one object per line; blank lines are ignored)."""
     rows: list[dict[str, Any]] = []
-    path = dataset_path(name)
+    path = dataset_path(name, split)
     with path.open(encoding="utf-8") as fh:
         for lineno, line in enumerate(fh, start=1):
             if not line.strip():
@@ -77,8 +91,11 @@ __all__ = [
     "DATASETS",
     "DATASET_DIR",
     "DEPARTMENTS",
+    "HOLDOUT_DIR",
     "REFERENCE_NOW",
     "SAFETY_CATEGORIES",
+    "SPLITS",
     "dataset_path",
     "load",
+    "split_dir",
 ]

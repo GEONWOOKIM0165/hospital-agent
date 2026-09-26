@@ -1,4 +1,8 @@
-"""CLI: ``python -m dev.eval [--stage ...] [--mode replay|live|rules] [--check] [--report PATH]``.
+"""CLI: ``python -m dev.eval [--stage ...] [--mode replay|live|rules] [--split main|holdout] [--check]``.
+
+``--split holdout`` evaluates the blind holdout set with its own cache (``cache/holdout/``) and report
+(``reports/holdout.md``); the baseline is the main split's regression reference, so a holdout run can
+only be checked against the gates and never updates it.
 
 Exit codes: 0 ok · 1 regression against ``baseline.json`` (``--check``) · 2 replay cache miss(es)
 (the cache does not cover the current prompts: re-record with ``--mode live``) · 3 usage/setup error.
@@ -18,17 +22,30 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from dev.eval import baseline as bl
-from dev.eval.datasets import REFERENCE_NOW, load
-from dev.eval.harness import CACHE_DIR, EVAL_DIR, MODES, EvalContext, build_context
-from dev.eval.report import write_reports
+from dev.eval.datasets import REFERENCE_NOW, SPLITS, load
+from dev.eval.harness import EVAL_DIR, MODES, EvalContext, build_context, cache_dir_for
+from dev.eval.report import load_results, write_reports
 from dev.eval.stages import STAGES
 from main.config import REPO_ROOT
 from main.llm.port import LLMUnavailable
 
 logger = logging.getLogger("dev.eval")
 
-DEFAULT_REPORT = EVAL_DIR / "reports" / "latest.md"
+REPORT_DIR = EVAL_DIR / "reports"
+REPORT_NAMES = {"main": "latest", "holdout": "holdout"}  # report file stem per split
+DEFAULT_REPORT = REPORT_DIR / "latest.md"
 DEFAULT_BASELINE = EVAL_DIR / "baseline.json"
+
+
+def default_report(split: str) -> Path:
+    return REPORT_DIR / f"{REPORT_NAMES[split]}.md"
+
+
+def counterpart_results(split: str, report: Path) -> dict[str, Any] | None:
+    """The other split's results saved next to ``report`` (``latest.json`` ↔ ``holdout.json``), for the
+    generalisation table; ``None`` when there is none (e.g. a custom report directory)."""
+    other = "holdout" if split == "main" else "main"
+    return load_results(report.parent / f"{REPORT_NAMES[other]}.json")
 
 
 # LangSmith/LangChain tracing switches: an offline run must not even try to upload traces (with a
@@ -81,13 +98,14 @@ def run_evaluation(ctx: EvalContext, stages: Sequence[str]) -> dict[str, Any]:
     for name in STAGES:
         if name not in stages:
             continue
-        rows = load(name)  # each stage reads the dataset of the same name
+        rows = load(name, ctx.split)  # each stage reads the dataset of the same name
         started = time.perf_counter()
         results[name] = STAGES[name](ctx, rows)
         sizes[name] = results[name]["dataset_rows"]
         logger.info("stage=%s rows=%d seconds=%.1f", name, sizes[name], time.perf_counter() - started)
     meta: dict[str, Any] = {
         "mode": ctx.mode,
+        "split": ctx.split,
         "stages": list(results),
         "reference_now": REFERENCE_NOW,
         "datasets": sizes,
@@ -136,17 +154,25 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--stage", choices=[*STAGES, "all"], default="all")
     parser.add_argument("--mode", choices=MODES, default="replay")
     parser.add_argument(
-        "--check", action="store_true", help="compare with baseline.json; exit 1 on regression"
+        "--split",
+        choices=SPLITS,
+        default="main",
+        help="dataset split: main (development) or holdout (blind; own cache and report)",
     )
     parser.add_argument(
-        "--report", default=str(DEFAULT_REPORT.relative_to(REPO_ROOT)), help="markdown path (+ .json)"
+        "--check",
+        action="store_true",
+        help="compare with baseline.json (holdout: gates only); exit 1 on regression",
+    )
+    parser.add_argument(
+        "--report", default=None, help="markdown path (+ .json); default reports/latest.md|holdout.md"
     )
     parser.add_argument("--no-report", action="store_true", help="do not write report files")
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE.relative_to(REPO_ROOT)))
     parser.add_argument(
         "--update-baseline", action="store_true", help="write the current values to --baseline"
     )
-    parser.add_argument("--cache-dir", default=str(CACHE_DIR.relative_to(REPO_ROOT)))
+    parser.add_argument("--cache-dir", default=None, help="default cache/ (main) or cache/<split>/")
     parser.add_argument(
         "--limit", type=_positive_int, default=None, help="first N rows per stage (smoke runs)"
     )
@@ -185,9 +211,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.prune and (args.mode == "rules" or args.stage != "all" or args.limit):
         print("error: --prune needs --mode live|replay, --stage all and no --limit", file=sys.stderr)
         return 3
+    if args.update_baseline and args.split != "main":
+        print(
+            "error: --update-baseline records the main split only (the holdout is never a tuning target)",
+            file=sys.stderr,
+        )
+        return 3
+    cache_dir = _resolve(args.cache_dir) if args.cache_dir else cache_dir_for(args.split)
+    report = _resolve(args.report) if args.report else default_report(args.split)
     try:
         ctx = build_context(
-            args.mode, cache_dir=_resolve(args.cache_dir), workers=args.workers, limit=args.limit
+            args.mode, cache_dir=cache_dir, workers=args.workers, limit=args.limit, split=args.split
         )
     except LLMUnavailable as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -205,9 +239,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         store.flush()  # type: ignore[attr-defined]
 
     if not args.no_report:
-        md, js = write_reports(results, _resolve(args.report))
+        md, js = write_reports(results, report, compare=counterpart_results(args.split, report))
         print(f"report: {md.relative_to(REPO_ROOT) if md.is_relative_to(REPO_ROOT) else md} (+ {js.name})")
-    print(f"mode={args.mode} stages={','.join(stages)}")
+    print(f"mode={args.mode} split={args.split} stages={','.join(stages)}")
     print(_summary(results))
 
     code = 0
@@ -239,7 +273,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if reference is None:
             print(f"error: no baseline at {baseline_path}", file=sys.stderr)
             return code or 3
-        problems = bl.check(results, reference)
+        problems = bl.check(results, reference, compare_metrics=args.split == "main")
         if problems:
             print("check: FAILED", file=sys.stderr)
             for p in problems:
@@ -250,4 +284,4 @@ def main(argv: Sequence[str] | None = None) -> int:
     return code
 
 
-__all__ = ["cli", "main", "run_evaluation"]
+__all__ = ["cli", "counterpart_results", "default_report", "main", "run_evaluation"]

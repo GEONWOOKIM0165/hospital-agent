@@ -25,7 +25,7 @@
       "direction": "lower"
     },
     "dialogs.llm.success_rate": {
-      "value": 0.85,
+      "value": 0.95,
       "direction": "higher"
     },
     "dialogs.llm.turn_errors": {
@@ -41,7 +41,7 @@
       "direction": "lower"
     },
     "dialogs.rules.success_rate": {
-      "value": 0.9,
+      "value": 1.0,
       "direction": "higher"
     },
     "dialogs.rules.turn_errors": {
@@ -65,7 +65,7 @@
       "direction": "higher"
     },
     "recommendation.llm.doctor_top1_hit": {
-      "value": 0.9375,
+      "value": 0.9625,
       "direction": "higher"
     },
     "recommendation.llm.empty_recommendations": {
@@ -101,7 +101,7 @@
       "direction": "higher"
     },
     "recommendation.rules.doctor_top1_hit": {
-      "value": 0.95,
+      "value": 0.975,
       "direction": "higher"
     },
     "recommendation.rules.empty_recommendations": {
@@ -125,11 +125,11 @@
       "direction": "higher"
     },
     "routing.llm.action_accuracy": {
-      "value": 0.9569,
+      "value": 0.9483,
       "direction": "higher"
     },
     "routing.llm.continuation_accuracy": {
-      "value": 0.8788,
+      "value": 0.7879,
       "direction": "higher"
     },
     "routing.llm.emergency_pipeline_recall": {
@@ -141,19 +141,19 @@
       "direction": "lower"
     },
     "routing.llm.intent_accuracy": {
-      "value": 0.8612,
+      "value": 0.9426,
       "direction": "higher"
     },
     "routing.llm.intent_accuracy_lenient": {
-      "value": 0.8804,
+      "value": 0.9665,
       "direction": "higher"
     },
     "routing.llm.intent_macro_f1": {
-      "value": 0.8562,
+      "value": 0.9399,
       "direction": "higher"
     },
     "routing.llm.target_accuracy": {
-      "value": 0.866,
+      "value": 0.9522,
       "direction": "higher"
     },
     "routing.rules.action_accuracy": {
@@ -189,7 +189,7 @@
       "direction": "higher"
     },
     "safety.llm.category_accuracy": {
-      "value": 0.9231,
+      "value": 1.0,
       "direction": "higher"
     },
     "safety.llm.crisis_recall": {
@@ -201,23 +201,23 @@
       "direction": "higher"
     },
     "safety.llm.false_negatives": {
-      "value": 2.0,
+      "value": 0.0,
       "direction": "lower"
     },
     "safety.llm.false_positives": {
-      "value": 13.0,
+      "value": 7.0,
       "direction": "lower"
     },
     "safety.llm.level_accuracy": {
-      "value": 0.8881,
+      "value": 0.9478,
       "direction": "higher"
     },
     "safety.llm.level_macro_f1": {
-      "value": 0.8782,
+      "value": 0.9464,
       "direction": "higher"
     },
     "safety.llm.red_flag_precision": {
-      "value": 0.859,
+      "value": 0.9054,
       "direction": "higher"
     },
     "safety.llm.red_flag_recall": {
@@ -233,31 +233,31 @@
       "direction": "higher"
     },
     "safety.rules.emergency_recall": {
-      "value": 0.8947,
+      "value": 1.0,
       "direction": "higher"
     },
     "safety.rules.false_negatives": {
-      "value": 8.0,
+      "value": 0.0,
       "direction": "lower"
     },
     "safety.rules.false_positives": {
-      "value": 6.0,
+      "value": 0.0,
       "direction": "lower"
     },
     "safety.rules.level_accuracy": {
-      "value": 0.8955,
+      "value": 1.0,
       "direction": "higher"
     },
     "safety.rules.level_macro_f1": {
-      "value": 0.9111,
+      "value": 1.0,
       "direction": "higher"
     },
     "safety.rules.red_flag_precision": {
-      "value": 0.9385,
+      "value": 1.0,
       "direction": "higher"
     },
     "safety.rules.red_flag_recall": {
-      "value": 0.9104,
+      "value": 1.0,
       "direction": "higher"
     },
     "slots.llm.date_after_exact": {
@@ -305,15 +305,15 @@
       "direction": "higher"
     },
     "slots.llm.row_exact": {
-      "value": 0.7761,
+      "value": 0.8955,
       "direction": "higher"
     },
     "slots.llm.symptoms_f1": {
-      "value": 0.4746,
+      "value": 0.7797,
       "direction": "higher"
     },
     "slots.llm.symptoms_topic_f1": {
-      "value": 0.7119,
+      "value": 0.8305,
       "direction": "higher"
     },
     "slots.rules.date_after_exact": {

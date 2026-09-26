@@ -6,20 +6,26 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from dev.eval.datasets import load
+from dev.eval.datasets import SPLITS, dataset_path, load
 from main.infra.privacy import mask_name, mask_phone, redact
 
 MAX_FAILURES = 12  # examples kept per stage variant in the report
+
+
+def _rows(dataset: str) -> list[dict[str, Any]]:
+    """The dataset's rows from every split that has it: one masking list serves all splits, because
+    stage workers run in threads that cannot see which split the runner is evaluating."""
+    return [row for split in SPLITS if dataset_path(dataset, split).is_file() for row in load(dataset, split)]
 
 
 @lru_cache(maxsize=1)
 def patient_names() -> tuple[str, ...]:
     """Patient names that appear in the datasets (synthetic, but reports still mask them)."""
     names: set[str] = set()
-    for row in load("slots"):
+    for row in _rows("slots"):
         if row["gold"].get("name"):
             names.add(row["gold"]["name"])
-    for row in load("dialogs"):
+    for row in _rows("dialogs"):
         patient = (row.get("expect") or {}).get("patient") or {}
         if patient.get("name"):
             names.add(patient["name"])
@@ -34,7 +40,7 @@ def patient_names() -> tuple[str, ...]:
     from main.nlu.normalizers import extract_name, extract_phone
 
     for dataset in ("routing", "safety", "recommendation"):
-        for row in load(dataset):
+        for row in _rows(dataset):
             text = row.get("text") or ""
             if extract_phone(text) and (name := extract_name(text)):
                 names.add(name)

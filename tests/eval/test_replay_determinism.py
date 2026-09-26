@@ -74,8 +74,20 @@ def test_recording_twice_does_not_churn_the_cache_files(tmp_path, fake_inner_llm
 
 
 def test_replay_on_empty_cache_reports_misses_and_exits_2(tmp_path, capsys):
+    # routing: the LLM variant asks the manager's router for every row, so a miss does not depend on
+    # which rows the rule layers happen to settle without the LLM (safety rows can all be settled).
     code = main(
-        ["--mode", "replay", "--stage", "safety", "--limit", "3", "--cache-dir", str(tmp_path), "--no-report"]
+        [
+            "--mode",
+            "replay",
+            "--stage",
+            "routing",
+            "--limit",
+            "2",
+            "--cache-dir",
+            str(tmp_path),
+            "--no-report",
+        ]
     )
     captured = capsys.readouterr()
     assert code == 2

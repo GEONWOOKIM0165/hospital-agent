@@ -12,6 +12,8 @@
 5. **대화** — `ConversationService`로 스크립트 대화 실행: 기대 결과 일치, **확인 전 쓰기 0건**, 예약까지 턴 수
 
 결과: `reports/latest.md`(요약표·혼동 행렬·실패 예시, 전화번호·환자명 마스킹) + `reports/latest.json`.
+블라인드 홀드아웃(`datasets/holdout/`, 튜닝 금지)은 `reports/holdout.md`로 따로 나오고, 두 리포트가 같은 폴더에 있으면
+맨 위에 **일반화 표**(main vs holdout × 규칙/LLM, 격차 10%p 초과 ⚠️)가 붙습니다.
 
 ## 실행
 
@@ -20,6 +22,7 @@
 .venv\Scripts\python -m dev.eval --mode rules                          # LLM 없이(저하 모드)
 .venv\Scripts\python -m dev.eval --mode live                           # 실제 OpenAI 호출 → cache/*.jsonl 기록
 .venv\Scripts\python -m dev.eval --mode replay --update-baseline       # 의도한 개선 후 기준값 갱신(diff 검토)
+.venv\Scripts\python -m dev.eval --mode replay --split holdout         # 홀드아웃: cache/holdout/, reports/holdout.md
 ```
 
 | 모드 | LLM | 네트워크 | 용도 |
@@ -28,10 +31,11 @@
 | `live` | gpt-4.1-mini / text-embedding-3-small | 사용 | 캐시(`cache/llm.jsonl`, `cache/embed.jsonl`) 기록 |
 | `replay` | 캐시 재생 | 차단 | 결정적 재현, miss는 오류(exit 2) |
 
-자주 쓰는 플래그: `--stage routing|slots|recommendation|safety|dialogs|all`, `--limit N`(스모크),
-`--report PATH` / `--no-report`, `--prune`(전체 replay/live 뒤 안 쓰인 캐시 항목 정리).
+자주 쓰는 플래그: `--stage routing|slots|recommendation|safety|dialogs|all`, `--split main|holdout`, `--limit N`(스모크),
+`--report PATH` / `--no-report`, `--prune`(전체 replay/live 뒤 안 쓰인 캐시 항목 정리, split별 캐시만).
 
 - 종료 코드: 0 정상 · 1 회귀/게이트 실패(`--check`) · 2 replay 캐시 miss · 3 사용법·설정 오류.
 - 프롬프트·스키마·후보 순서가 바뀌면 캐시 키가 바뀌어 replay가 miss(exit 2) → `--mode live`로 다시 기록 후 `--mode replay --prune`.
 - 게이트(`baseline.json`의 `gates`)는 기준값과 무관하게 항상 검사됩니다(근거성 100%, 가용성 위반 0, 응급·위기 recall 100%,
   확인 전 쓰기 0, 진료 불가 의사 예약 0). 실행된 단계에서 게이트에 걸리는 지표가 하나도 없어도 실패로 봅니다.
+- 기준값은 main 전용입니다: `--split holdout`에서 `--update-baseline`은 거부(exit 3), `--check`는 게이트만 검사합니다.
