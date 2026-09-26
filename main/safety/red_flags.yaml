@@ -241,6 +241,11 @@ categories:
     advice:
       - 환자를 혼자 두지 마시고 {emergency} 상담원의 안내에 따라 주세요.
     watch_for: 의식이 흐려지거나 숨쉬기가 불편해지면
+  self_reported_emergency:
+    label: 응급 진료가 필요하다고 느끼시는 상황
+    advice:
+      - 스스로 응급실이나 구급차가 필요하다고 느끼신다면 그 판단을 믿고 망설이지 마세요.
+    watch_for: 증상이 갑자기 심해지면
   router_flagged:
     label: 응급 상황이 의심되는 증상
     advice:
@@ -282,6 +287,17 @@ categories:
     watch_for: 힘 빠짐이 갑자기 심해지거나 한쪽 얼굴·말까지 이상해지면
 
 signals:
+  # ---- self-reported need for emergency care ----------------------------------------------------------
+  er_needed:
+    label: 응급실·구급차 필요
+    patterns:
+      - '응급실(?:<<P>>){0,2}\s?(?:<<ADV>>)?\s?(?:가야|가\s?봐야|가봐야|가야겠|가야\s?할|가야\s?하|데려가야|실려\s?가야|가는\s?게\s?나을|가는\s?게\s?낫|갈까요|가도\s?될까|가야\s?될까|가야\s?돼)'
+      - '(?:119|구급차|앰뷸런스)(?:를|에|좀)?\s?(?:불러야|부를까|불러\s?주세요|불러\s?줘|불러야\s?할|전화해야|신고해야|전화할까)'
+    veto:
+      # "응급실 갈 정도는 아니에요", "119 부를 만큼은 아닌데"
+      - '(?:갈|가볼|부를|불러야\s?할)\s?(?:정도|만큼)(?:는|까지는|은)?\s?(?:아니|아닌|아녜|아냐)'
+      # already been ("응급실 다녀왔어요", "어제 응급실 갔었는데")
+      - '응급실(?:<<P>>){0,2}\s?(?:다녀왔|다녀온|갔다\s?왔|갔었|갔던|다녀와서)'
   # ---- chest ----------------------------------------------------------------------------------------
   chest_pain:
     label: 가슴 통증
@@ -1253,6 +1269,11 @@ rules:
   - category: breathing
     level: emergency
     all_of: [[dyspnea_severe]]
+  # the person says they need the ER / an ambulance now: never talk them out of it (lowest priority,
+  # so a more specific emergency category wins when one also fires)
+  - category: self_reported_emergency
+    level: emergency
+    all_of: [[er_needed]]
   # ---- crisis ---------------------------------------------------------------------------------------
   - category: suicide_self_harm
     level: crisis

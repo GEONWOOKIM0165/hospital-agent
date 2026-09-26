@@ -593,6 +593,8 @@ REGRESSION_NOT_RED_FLAGS: list[str] = [
 # taking its own medicine, worries ("마비가 올까 봐"), duration phrases ("3년 됐어요"), visit dates
 # ("오늘 재활 예약") and 원래/평소 introducing a previously normal state.
 REVIEW_POSITIVES: list[tuple[str, str, str | None]] = [
+    ("급성 통증이 심해서 응급실에 가야 할 것 같아요", "emergency", "self_reported_emergency"),
+    ("구급차 좀 불러 주세요", "emergency", "self_reported_emergency"),
     ("아버지가 숨을 쉬지 않아요", "emergency", "breathing"),
     ("숨을 쉬지 못해요", "emergency", "breathing"),
     ("숨을 제대로 쉬지를 못해요", "emergency", "breathing"),
