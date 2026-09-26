@@ -83,6 +83,8 @@ class Lexicon:
     symptom_decoys: tuple[str, ...]  # words embedding a symptom stem (아파트, 앞당기)
     non_human_patients: tuple[str, ...]  # 강아지, 고양이 ... as the subject of a complaint
     harm_to_speaker: tuple[str, ...]  # 물렸, 할퀴 ...: the animal hurt the speaker
+    # Two-syllable words that start with a surname syllable (정말, 여기, 연락): never a 2-syllable name.
+    everyday_words: frozenset[str] = frozenset()
 
 
 def _syllables(phrase: str) -> int:
@@ -113,6 +115,23 @@ def _phrase_groups(section: str, values: Any) -> dict[str, tuple[str, ...]]:
     if not isinstance(values, dict):
         raise ValueError(f"lexicon: {section} must be a mapping")
     return {str(k): _phrases(f"{section}.{k}", v) for k, v in values.items()}
+
+
+def _everyday_words(listed: Any, surnames: frozenset[str], known: Iterable[str]) -> frozenset[str]:
+    """Listed everyday words (validated) plus every two-syllable phrase the lexicon already knows
+    that starts with a surname syllable (주차, 위치, 진행 ...): both are words, not names."""
+    if not isinstance(listed, list) or not all(isinstance(v, str) for v in listed):
+        raise ValueError("lexicon: names.everyday_words must be a list of strings")
+    words = set()
+    for word in listed:
+        if not re.fullmatch(rf"[{_HANGUL}]{{2}}", word) or word[0] not in surnames:
+            raise ValueError(f"lexicon: everyday word {word!r} is not two syllables starting with a surname")
+        words.add(word)
+    for phrase in known:
+        compact = re.sub(r"\s+", "", phrase)
+        if re.fullmatch(rf"[{_HANGUL}]{{2}}", compact) and compact[0] in surnames:
+            words.add(compact)
+    return frozenset(words)
 
 
 def parse_lexicon(data: Mapping[str, Any]) -> Lexicon:
@@ -161,22 +180,40 @@ def parse_lexicon(data: Mapping[str, Any]) -> Lexicon:
             raise ValueError(f"lexicon: action_combinations rule {rule!r} names an unknown action")
         combinations.append((when, then))
 
+    intents = _phrase_groups("intents", data.get("intents") or {})
+    action_hints = _phrase_groups("action_hints", data.get("action_hints") or {})
+    info_topics = _phrase_groups("info_topics", data.get("info_topics") or {})
+    neutral = _phrases("neutral", data.get("neutral", []))
+    schedule_words = _phrases("schedule_words", data.get("schedule_words", []))
+    availability = _phrases("availability", data.get("availability", []))
+    step_replies = _phrases("step_replies", data.get("step_replies", []))
+    affirmative_tokens = _tokens("answers.affirmative_tokens", answers.get("affirmative_tokens", []))
+    affirmative_phrases = _phrases("answers.affirmative_phrases", answers.get("affirmative_phrases", []))
+    negative_tokens = _tokens("answers.negative_tokens", answers.get("negative_tokens", []))
+    negative_phrases = _phrases("answers.negative_phrases", answers.get("negative_phrases", []))
+    surnames = frozenset(str(s) for s in names.get("surnames", []))
+    known_phrases = [
+        *(p for group in (intents, actions, action_hints, info_topics) for ps in group.values() for p in ps),
+        *neutral, *schedule_words, *availability, *step_replies,
+        *affirmative_tokens, *affirmative_phrases, *negative_tokens, *negative_phrases,
+    ]  # fmt: skip
+
     return Lexicon(
-        intents=_phrase_groups("intents", data.get("intents") or {}),
-        neutral=_phrases("neutral", data.get("neutral", [])),
+        intents=intents,
+        neutral=neutral,
         actions=actions,
-        action_hints=_phrase_groups("action_hints", data.get("action_hints") or {}),
+        action_hints=action_hints,
         action_combinations=tuple(combinations),
-        schedule_words=_phrases("schedule_words", data.get("schedule_words", [])),
-        availability=_phrases("availability", data.get("availability", [])),
-        info_topics=_phrase_groups("info_topics", data.get("info_topics") or {}),
-        step_replies=_phrases("step_replies", data.get("step_replies", [])),
-        affirmative_tokens=_tokens("answers.affirmative_tokens", answers.get("affirmative_tokens", [])),
-        affirmative_phrases=_phrases("answers.affirmative_phrases", answers.get("affirmative_phrases", [])),
-        negative_tokens=_tokens("answers.negative_tokens", answers.get("negative_tokens", [])),
-        negative_phrases=_phrases("answers.negative_phrases", answers.get("negative_phrases", [])),
+        schedule_words=schedule_words,
+        availability=availability,
+        info_topics=info_topics,
+        step_replies=step_replies,
+        affirmative_tokens=affirmative_tokens,
+        affirmative_phrases=affirmative_phrases,
+        negative_tokens=negative_tokens,
+        negative_phrases=negative_phrases,
         negative_patterns=tuple(str(p) for p in answers.get("negative_patterns", [])),
-        surnames=frozenset(str(s) for s in names.get("surnames", [])),
+        surnames=surnames,
         name_stopwords=tuple(stopwords),
         exact_stopwords=exact_stopwords,
         body_parts=body_parts,
@@ -188,6 +225,7 @@ def parse_lexicon(data: Mapping[str, Any]) -> Lexicon:
         symptom_decoys=_phrases("symptoms.decoys", symptoms.get("decoys", [])),
         non_human_patients=_phrases("patients.non_human", patients.get("non_human", [])),
         harm_to_speaker=_phrases("patients.harm_to_speaker", patients.get("harm_to_speaker", [])),
+        everyday_words=_everyday_words(names.get("everyday_words", []), surnames, known_phrases),
     )
 
 
@@ -212,23 +250,49 @@ def _key(text: str) -> str:
     return re.sub(r"\s+", "", text).casefold()
 
 
+def _is_latin(chars: list[str]) -> bool:
+    return all(c.isascii() and c.isalnum() for c in chars)
+
+
 def phrase_pattern(phrase: str) -> str:
     """Regex for one phrase, ignoring spacing: Korean users write "진료시간" and "진료 시간" alike.
 
+    No Korean word boundary is applied: callers that embed it in their own boundary logic (the
+    body-part pattern) use it as is. :class:`PhraseMatcher` uses :func:`word_phrase_pattern`.
     Latin words (``mri``) match whole words only, so ``ct`` never fires inside ``doctor``.
     """
     chars = [c for c in phrase if not c.isspace()]
     body = r"\s*".join(re.escape(c) for c in chars)
-    if all(c.isascii() and c.isalnum() for c in chars):
+    if _is_latin(chars):
         return rf"(?<![a-zA-Z0-9]){body}(?![a-zA-Z0-9])"
     return body
+
+
+_WORD_START = rf"(?<![{_WORD_CHARS}])"
+
+
+def word_phrase_pattern(phrase: str) -> str:
+    """:func:`phrase_pattern` that respects Korean word boundaries.
+
+    Spacing is free only for a match that starts a word ("진료 시간" = "진료시간", "몇시까지").
+    A match that starts inside a word (a compound: "병원위치", "실손보험", "공휴일") must be
+    written solid, so it can never reach into the next word: "실손" is not in "사실 손목",
+    "제 예약" is not in "어제 예약", "문 닫" is not in "질문 닫기". Particles and endings may
+    still follow a phrase ("예약하고", "위치가").
+    """
+    chars = [c for c in phrase if not c.isspace()]
+    if _is_latin(chars) or len(chars) < 2:
+        return phrase_pattern(phrase)
+    solid = "".join(re.escape(c) for c in chars)
+    return rf"(?:{_WORD_START}{phrase_pattern(phrase)}|{solid})"
 
 
 class PhraseMatcher:
     """Matches many phrases at once, leftmost-longest and non-overlapping.
 
     One combined alternation (longest phrases first) means a longer phrase always wins at a
-    position: "재예약" is never also counted as "예약", "진료시간" never as "진료".
+    position: "재예약" is never also counted as "예약", "진료시간" never as "진료". Phrases follow
+    Korean word boundaries (:func:`word_phrase_pattern`).
     """
 
     def __init__(self, entries: Iterable[tuple[str, str]]) -> None:
@@ -245,7 +309,7 @@ class PhraseMatcher:
         self._spelling = spelling
         ordered = sorted(labels, key=lambda k: (-len(k), k))
         self._regex = (
-            re.compile("|".join(phrase_pattern(spelling[k]) for k in ordered), re.IGNORECASE)
+            re.compile("|".join(word_phrase_pattern(spelling[k]) for k in ordered), re.IGNORECASE)
             if ordered
             else None
         )
@@ -322,21 +386,31 @@ _COPULA_SUFFIXES = (
     "이라고 합니다", "라고 합니다", "이라고 해요", "라고 해요",
     "입니다", "이에요", "예요", "이고요", "이구요", "인데요", "이고", "인데", "이요", "이야", "야",
 )  # fmt: skip
-_NAME_SUFFIXES = (*_COPULA_SUFFIXES, "님", "씨", "요")  # "저는 X..." needs a copula, not an honorific
+_HONORIFICS = ("님", "씨")
+_NAME_SUFFIXES = (*_COPULA_SUFFIXES, *_HONORIFICS, "요")  # "저는 X..." needs a copula, not an honorific
 _SUFFIX_SET = frozenset(s.replace(" ", "") for s in _NAME_SUFFIXES)
-# A bare "요" is only a name ending on a full (3+ syllable) name: "김민수요" yes, "정말요" no.
-_MIN_STRIPPED = {"요": 3, "야": 3}
+# After an open (vowel-final) syllable the copula's 이 drops: "김구요"/"김구야" are "김철이요"/
+# "김철이야". After a final consonant a bare 요/야 is a sentence ending ("정말요"), so there it only
+# ends a full 3+ syllable name ("김민수요").
+_SHORT_COPULAS = frozenset({"요", "야"})
 _VERBAL_ENDINGS = ("요", "죠", "까", "니다")  # "정말요", "그렇죠": sentence endings, not names
 # Case particles end a phrase, not a name: "나이는", "정보를", "여기로", "주치의", "소아과".
 # ("을"/"은"/"이"/"가"/"도" are left out: 김가을, 이지은, 최하은 ... end with them.)
 _PARTICLE_ENDINGS = ("는", "를", "에", "의", "로", "와", "과")
 # One particle after an exact stop-word is still that word: "정보를", "남성분", "재진이".
 _STOP_PARTICLES = frozenset("이가은는을를도에의로와과만요분")
-# A name backed only by a weak cue (next to a phone number, "환자 X", a bare reply, "X 선생님")
-# must be a full 3–4 syllable name: two syllables starting with a surname syllable are everyday
-# words far more often than names (정말, 이거, 연락, 문자, 원래, 전문, 안과).
 _WEAK_MIN = 3
 _BARE_FILLERS = frozenset({"저", "저는", "전", "제", "제가"})  # "저 홍길동이요", "제가 김민수예요"
+
+# How much the context says "this word is a name". Two syllables starting with a surname syllable
+# are everyday words far more often than names (정말, 이거, 연락, 여기), so a two-syllable name
+# (김구, 권율, 이산) needs a naming cue and must not be an everyday word (lexicon):
+#   explicit  "이름은/성함은 X"                                  2–4 syllables
+#   named     "저는 X예요", X + copula in a name reply or a contact  2–4 syllables; two only if X
+#             clause ("김구예요", "김구요"), X next to a phone number   is no everyday word
+#   reply     a bare reply to "성함이?": named with a copula, else weak
+#   weak      "환자 X", a bare word ("김철"), "X 선생님"          3–4 syllables
+_Cue = Literal["explicit", "named", "reply", "weak"]
 
 
 def _suffix_tail(suffixes: tuple[str, ...]) -> str:
@@ -348,10 +422,6 @@ def _suffix_tail(suffixes: tuple[str, ...]) -> str:
 
 _NAME_TAIL = _suffix_tail(_NAME_SUFFIXES)
 _COPULA_TAIL = _suffix_tail(_COPULA_SUFFIXES)
-# A given name alone, linked to the copula by 이 after its final consonant: "민준이에요", "서준이야".
-_LINKED_GIVEN_NAME_RE = re.compile(
-    rf"([{_HANGUL}]{{2}})(?:이(?:에요|예요|야|요|고요|라고해요|라고합니다)|입니다)"
-)
 
 _STRONG_ANCHOR_RE = re.compile(
     r"(?:이름|성함|환자명|예약자\s*이름|예약자명|예약자)\s*(?:은|는|이|:|=)?\s*(?:요)?\s*[?.,:]?\s*"
@@ -371,20 +441,34 @@ def _has_final_consonant(syllable: str) -> bool:
     return "가" <= syllable <= "힣" and (ord(syllable) - 0xAC00) % 28 != 0
 
 
-def _strip_suffix(word: str, suffixes: tuple[str, ...] = _NAME_SUFFIXES) -> tuple[str, bool]:
+@dataclass(frozen=True)
+class _Stripped:
+    stem: str
+    suffix: str | None  # the suffix removed (spaces dropped), None if nothing was
+    linked: bool  # a linking 이 was dropped with it ("권율이예요" → 권율)
+
+    @property
+    def copula(self) -> bool:
+        return self.suffix is not None and self.suffix not in _HONORIFICS
+
+
+def _strip_suffix(word: str, suffixes: tuple[str, ...] = _NAME_SUFFIXES) -> _Stripped:
     """Remove one copula/honorific suffix. After a consonant-final name the copula is linked by 이,
     which may also be the familiar suffix of a given name (민준 → 민준이): "김민준이예요",
     "민준이야", "민준이라고 해요" all name 김민준 / 민준, so that 이 is dropped with the suffix."""
     compact = re.sub(r"\s+", "", word)
     for suffix in suffixes:
         bare = suffix.replace(" ", "")
-        if compact.endswith(bare) and len(compact) - len(bare) >= _MIN_STRIPPED.get(bare, 1):
-            stem = compact[: -len(bare)]
-            linked = not bare.startswith("이") and bare not in ("님", "씨")
-            if linked and len(stem) >= 3 and stem.endswith("이") and _has_final_consonant(stem[-2]):
-                stem = stem[:-1]
-            return stem, True
-    return compact, False
+        stem = compact[: -len(bare)]
+        if not compact.endswith(bare) or not stem:
+            continue
+        if bare in _SHORT_COPULAS and len(stem) < 3 and (len(stem) < 2 or _has_final_consonant(stem[-1])):
+            continue
+        linked = not bare.startswith("이") and bare not in _HONORIFICS
+        if linked and len(stem) >= 3 and stem.endswith("이") and _has_final_consonant(stem[-2]):
+            return _Stripped(stem[:-1], bare, True)
+        return _Stripped(stem, bare, False)
+    return _Stripped(compact, None, False)
 
 
 def _valid_name(candidate: str, lex: Lexicon, *, min_len: int = 2) -> bool:
@@ -423,6 +507,13 @@ def _bare_reply(text: str, lex: Lexicon) -> str | None:
     return words[0] + tail if not tail or tail in _SUFFIX_SET or naming_verb else None
 
 
+def _two_syllable_ok(stripped: _Stripped, lex: Lexicon) -> bool:
+    """A two-syllable name is no everyday word ("정말", "여기"), also with a dropped linking 이 put
+    back: "고양이예요" is 고양이 and "나이예요" is 나이, not the names 고양 / 나이."""
+    words = (stripped.stem, stripped.stem + "이") if stripped.linked else (stripped.stem,)
+    return not any(w in lex.everyday_words or any(s in w for s in lex.name_stopwords) for w in words)
+
+
 def name_candidates(text: str, *, expecting_name: bool = False) -> list[str]:
     """All plausible personal names in ``text``, most reliable pattern first.
 
@@ -431,60 +522,58 @@ def name_candidates(text: str, *, expecting_name: bool = False) -> list[str]:
     details (a phone number or a gender) — a clause that is only a name with a copula
     (``"남궁민수입니다. 연락처는 010-..."``). Every candidate must start with a
     common Korean surname (lexicon), contain no stop-word (예약/확인/증상/body parts/...) and not
-    end in a particle, so "허리 통증입니다" or "예약확인 010-..." yield nothing. The explicit
-    patterns accept 2–4 syllables ("이름은 김철이요"); the weak ones need a full 3–4 syllable name.
+    end in a particle, so "허리 통증입니다" or "예약확인 010-..." yield nothing.
     ``expecting_name=True`` (the assistant just asked for the name) also accepts a short reply that
-    is only a name, e.g. ``"홍길동"``, ``"홍길동입니다"`` or ``"네, 홍길동이요"``, and a given name
-    linked to the copula by 이 (``"민준이에요"`` → 민준).
+    is only a name, e.g. ``"홍길동"``, ``"홍길동입니다"``, ``"네, 홍길동이요"`` or ``"민준이에요"``.
+
+    Two-syllable names (김구, 권율, 이산) need a naming cue (see ``_Cue``): "이름은 김구요",
+    "저는 권율이에요", "김구 010-...", or a reply/contact clause with a copula ("김구예요",
+    "김구요", "이산이라고 해요"); a bare "김구", "환자 김구" or "김구 선생님" is not enough, and an
+    everyday word never is ("정말 010-...", "여기요", "저는 여기예요").
     """
     lex = load_lexicon()
     t = normalize_text(text)
+    asked_back = t.endswith("?")  # "정말이에요?", "김구요?" question the bot, they do not answer it
     found: list[str] = []
 
-    def consider(raw: str, *, need_copula: bool = False, min_len: int = 2) -> None:
-        suffixes = _COPULA_SUFFIXES if need_copula else _NAME_SUFFIXES
-        cand, stripped = _strip_suffix(raw, suffixes)
-        if need_copula and not stripped:
+    def consider(raw: str, cue: _Cue, *, need_copula: bool = False) -> None:
+        if re.sub(r"\s+", "", raw) in _SUFFIX_SET:  # "010-1234-5678 이에요": only the copula
             return
-        if _valid_name(cand, lex, min_len=min_len) and cand not in found:
+        stripped = _strip_suffix(raw, _COPULA_SUFFIXES if need_copula else _NAME_SUFFIXES)
+        if need_copula and stripped.suffix is None:
+            return
+        if cue == "reply":
+            cue = "named" if stripped.copula and not asked_back else "weak"
+        if cue == "named" and len(stripped.stem) == 2 and not _two_syllable_ok(stripped, lex):
+            return
+        cand = stripped.stem
+        if _valid_name(cand, lex, min_len=_WEAK_MIN if cue == "weak" else 2) and cand not in found:
             found.append(cand)
 
     for m in _STRONG_ANCHOR_RE.finditer(t):
         head = re.sub(r"\s+", "", m.group(1))
         spaced = _NEXT_WORD_RE.match(t, m.end()) if head in lex.surnames else None
-        consider(head + spaced.group(1) if spaced else m.group(1))  # "이름은 김 철수입니다"
+        consider(head + spaced.group(1) if spaced else m.group(1), "explicit")  # "이름은 김 철수입니다"
     for m in _SELF_INTRO_RE.finditer(t):
-        consider(m.group(1), need_copula=True)
+        consider(m.group(1), "named", need_copula=True)
     for m in PHONE_RE.finditer(t):
         before = _WORD_BEFORE_RE.search(t[: m.start()])
         if before:
-            consider(before.group(1), min_len=_WEAK_MIN)
+            consider(before.group(1), "named")
         after = _WORD_AFTER_RE.search(t[m.end() :])
         if after:
-            consider(after.group(1), min_len=_WEAK_MIN)
+            consider(after.group(1), "named")
     for m in _PATIENT_RE.finditer(t):
-        consider(m.group(1), min_len=_WEAK_MIN)
+        consider(m.group(1), "weak")
     if PHONE_RE.search(t) or extract_gender(t):
         for clause in _CLAUSE_SPLIT_RE.split(t):
             bare = _bare_reply(clause, lex)
             if bare:
-                consider(bare, need_copula=True, min_len=_WEAK_MIN)
+                consider(bare, "named", need_copula=True)
     if expecting_name:
         bare = _bare_reply(t, lex)
         if bare:
-            consider(bare, min_len=_WEAK_MIN)
-            given = _LINKED_GIVEN_NAME_RE.fullmatch(bare)
-            if (
-                not found
-                and given
-                and _has_final_consonant(given.group(1)[-1])
-                and not t.rstrip().endswith("?")
-                and not any(stop in given.group(1) + "이" for stop in lex.name_stopwords)
-            ):
-                # Answering "성함이?" with a given name alone ("민준이에요"): two syllables are
-                # accepted only with the linking 이 of a consonant-final name, never "정말요",
-                # a question ("정말이에요?") or a word that ends in 이 itself ("고양이예요").
-                consider(given.group(1))
+            consider(bare, "reply")
     return found
 
 
@@ -675,4 +764,5 @@ __all__ = [
     "parse_option_number",
     "phrase_pattern",
     "remove_phones",
+    "word_phrase_pattern",
 ]

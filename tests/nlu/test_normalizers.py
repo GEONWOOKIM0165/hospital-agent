@@ -131,7 +131,7 @@ def test_extract_name_positive(text, expected):
         "010-1234-5678이랑 같이 봐 주세요",
         "010-1234-5678이라서 문자 주세요",
         "010-1234-5678이었는데 바뀌었어요",
-        # two-syllable everyday words next to a phone number (weak cue needs a full name)
+        # two-syllable everyday words next to a phone number (lexicon names.everyday_words)
         "정말 010-1234-5678",
         "연락 010-1234-5678로 주세요",
         "문자 010-1234-5678로 보내 주세요",

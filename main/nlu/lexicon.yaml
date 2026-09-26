@@ -7,6 +7,9 @@
 #     "진료시간" is not also "진료", and "목요일" is never the body part "목".
 #   * Spacing is ignored ("예약 확인" == "예약확인", "진료시간" == "진료 시간"); spaces in the
 #     entries below are only for readability. Latin entries (mri) match whole words only.
+#   * Korean word boundaries are respected: a phrase may sit inside a compound ("병원위치",
+#     "실손보험"), but a match that starts inside a word must be written solid, so it never reaches
+#     into the next word ("실손" is not in "사실 손목", "제 예약" is not in "어제 예약").
 #   * Scores are plain counts of matched phrases, never divided by the length of a list.
 version: 1
 
@@ -479,6 +482,34 @@ names:
   # 편도윤, 전신영): rejected only as the whole candidate, alone or with one particle ("정보를",
   # "남성분"). This also overrides the substring rule for words derived from the symptoms section.
   exact_stopwords: [수정, 가능, 진행, 확정, 상관, 재진, 정도, 정보, 남성, 여성, 편도, 전신]
+  # A two-syllable name (surname + one syllable: 김구, 권율, 이산) needs a naming cue (a copula in
+  # a name reply, the word next to a phone number, "저는 X예요") and must not be one of these
+  # everyday words, which start with a surname syllable too ("정말 010-...", "여기요", "저는
+  # 여기예요"). Only consulted for two-syllable candidates, and not after "이름은/성함은" (explicit).
+  # Two-syllable routing/answer phrases of this lexicon (주차, 위치, 진행 ...) are added automatically.
+  # Every entry must be two syllables starting with a single-syllable surname (checked on load).
+  everyday_words: [
+    # pronouns, demonstratives, places
+    이거, 이게, 이건, 이걸, 이것, 이곳, 이쪽, 이분, 여기, 우리, 제가, 제꺼, 나도, 서로, 서울, 지역,
+    # particles or copula forms written apart ("010-... 이랑")
+    이랑, 이나, 이면, 이라, 이고, 이며,
+    # adverbs and discourse words
+    정말, 진짜, 진심, 조금, 제일, 제발, 전부, 전혀, 전체, 이제, 이미, 이따, 이상, 이만, 이런, 우선, 주로,
+    한번, 한참, 한창, 한두, 오래, 방금, 원래, 마침, 마저, 금방, 설마, 하필, 유독, 나름, 도로, 소용,
+    반대, 반쯤, 정확, 정상, 조심, 최근, 최고, 최대, 최소, 최초, 최종, 최선, 기왕,
+    # time and scheduling
+    하루, 이틀, 나흘, 한달, 한시, 금일, 명일, 전날, 전주, 전달, 차주, 금주, 주중, 주일, 주간, 연말,
+    연초, 이후, 이내, 이전, 전후, 예전, 예정, 기간, 조기, 차례, 연기, 조정, 정기, 정오, 하순, 추석,
+    설날, 방학,
+    # contact details, booking and visit words
+    연락, 문자, 전번, 유선, 남김, 성별, 나이, 연세, 신청, 신규, 기존, 고객, 손님, 성인, 노인, 임신, 안내,
+    소개, 추천, 선택, 도움, 문제, 경우, 이유, 원인, 경과, 도착, 오픈, 오류, 이용, 이동, 조건, 주의,
+    # medicine
+    진단, 진통, 주사, 신경, 신체, 심장, 고통, 마취, 도수, 정밀, 성형, 정신, 안과, 한방, 전문, 명의,
+    # people, family, titles
+    오빠, 손자, 손녀, 조카, 이모, 고모, 장모, 장인, 남매, 선배, 지인, 선생, 기사, 이사, 차장, 주임,
+    반장, 고민, 고생,
+  ]
 
 # --- Symptoms ------------------------------------------------------------------------------------
 symptoms:
