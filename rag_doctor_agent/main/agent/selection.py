@@ -3,12 +3,26 @@
 Both the LLM path and the rule path end in ``build_picks``, so every returned doctor is a roster
 card that was retrieved (or explicitly requested), is available, is distinct, and carries a
 Korean reason built only from that doctor's own specialties and the matched symptom rules.
+
+Rule ranking is relevance first, title second. Relevance = *specific evidence* (how much of what
+the user actually said — informative character n-grams and symptom-rule labels — appears on the
+doctor's own card, specialties counting more than the free-text profile) plus a smaller
+department prior from the symptom rules. The admin title order only decides among doctors whose
+relevance lies within a tolerance band, so a shoulder specialist no longer outranks a doctor whose
+card mentions the knee just because "교수" precedes "전문의".
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
 import re
-from collections.abc import Collection, Sequence
+import threading
+import weakref
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -17,7 +31,7 @@ from .records import DoctorRecord
 from .retriever import DoctorCard, DoctorIndex, Hit
 from .rules import RulesConfig
 from .symptoms import SymptomAnalysis, SymptomLexicon
-from .utils import normalize_text, scrub_pii, uniq
+from .utils import char_ngrams, normalize_text, scrub_pii, uniq
 
 # Boost that puts an explicitly requested department above anything inferred from symptoms.
 _DEPARTMENT_REQUEST_BOOST = 3.0
@@ -36,6 +50,29 @@ _NEGATION_AFTER_MENTION_RE = re.compile(
 )
 
 NOTE_EMERGENCY = "응급 상황이 의심되면 예약을 기다리지 말고 즉시 119에 연락하거나 가까운 응급실을 이용해 주세요."
+
+# --- relevance weights (see ``rank_by_rules``) ---------------------------------------------------
+# A listed specialty is the doctor's own statement of what they treat; the free-text profile only
+# describes typical patients, so a match found only there counts half.
+_PROFILE_WEIGHT = 0.5
+# Department membership is necessary context but weak evidence about *this* doctor: being in the
+# best-matching department is worth a third of a card that fully covers the complaint. A profile that
+# names the complaint (0.5) therefore outranks mere membership, while an incidental overlap of one
+# word with a long description (a small share of the user's words) does not.
+_DEPARTMENT_WEIGHT = 1.0 / 3.0
+# Doctors whose relevance differs by at most this much count as equally relevant; the admin title
+# order decides among them. Keep _PROFILE_WEIGHT - _DEPARTMENT_WEIGHT > _TIE_TOLERANCE, or a
+# profile that names the complaint ties with mere department membership again (sensitivity-checked
+# on dev/eval/datasets/recommendation.jsonl: results are flat for profile 0.5-0.7, department
+# 0.25-1/3, tolerance 0.05-0.15).
+_TIE_TOLERANCE = 0.1
+# When none of the user's own words appear on any card, the symptom rules' curated expansions
+# ("손가락 저림" → 손목터널증후군) stand in for them — as weaker evidence.
+_EXPANSION_SCALE = 0.5
+# Symptom-rule labels share the token space with character n-grams; the prefix cannot collide with
+# an n-gram (n-grams hold no ":").
+_LABEL_TOKEN = "label:"
+_CACHE_MAX = 8
 
 
 class RecommendationQuery(BaseModel):
@@ -68,6 +105,11 @@ class Analyzed(BaseModel):
     user_query: str = ""
     preferred_id: int | None = None
     excluded_ids: list[int] = Field(default_factory=list, description="Request exclusions + doctors declined in text.")
+    # Specific evidence per roster doctor (every card, 0..1): the idf-weighted share of the user's
+    # informative words and symptom labels found on the card. Empty when computed by older callers.
+    evidence: dict[int, float] = Field(default_factory=dict)
+    # Specialties of each doctor that carry that evidence (what a reason may cite).
+    evidence_specialties: dict[int, list[str]] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
 
@@ -169,6 +211,8 @@ def analyze(query: RecommendationQuery, index: DoctorIndex, rules: RulesConfig, 
     retrieval_query = " ".join(uniq([*texts, *analysis.expansions]))
     if (query.visit_type or "").strip() == "응급":
         notes.append(NOTE_EMERGENCY)
+    tables = evidence_tables(index, lexicon)
+    units = evidence_units(query, index, analysis, tables, symptom_cues(rules, lexicon))
     return Analyzed(
         analysis=analysis,
         dept_scores=dept_scores,
@@ -176,6 +220,10 @@ def analyze(query: RecommendationQuery, index: DoctorIndex, rules: RulesConfig, 
         user_query=" ".join(uniq(texts)),
         preferred_id=preferred_id,
         excluded_ids=excluded_ids,
+        evidence={c.doc_id: tables.evidence(c.doc_id, units) for c in index.cards},
+        evidence_specialties={
+            c.doc_id: specs for c in index.cards if (specs := tables.matched_specialties(c.doc_id, units))
+        },
         notes=notes,
         errors=errors,
     )
@@ -212,7 +260,204 @@ def _resolve_preferred(
     return chosen.doc_id
 
 
+# --- specific evidence ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class EvidenceUnit:
+    """One piece of what the user said (a symptom, or the free text) and its specific tokens.
+
+    ``tokens`` maps each token to its idf: character n-grams of the user's own words that
+    discriminate between cards (positive BM25 idf) plus ``label:<symptom label>`` for every symptom
+    rule the unit matched (the lexicon already resolved "목이 아파요" vs "목이 부었어요" with its
+    cue rules). Not specific, hence never evidence by themselves: a lone syllable ("목", "등") and
+    the lexicon's symptom cues ("통증", "저림", "아프" …), which say *how* it feels, not *what* or
+    *where*. ``scale`` < 1 marks a unit answered by rule expansions instead of the user's words.
+    """
+
+    weight: float
+    tokens: Mapping[str, float]
+    scale: float = 1.0
+
+
+@dataclass(frozen=True)
+class _CardTokens:
+    specialty: frozenset[str]
+    profile: frozenset[str]
+    specialty_items: tuple[tuple[str, frozenset[str]], ...]
+
+    def field_weight(self, token: str) -> float:
+        if token in self.specialty:
+            return 1.0
+        return _PROFILE_WEIGHT if token in self.profile else 0.0
+
+
+def _bm25_idf(n_docs: int, df: int) -> float:
+    """rank-bm25's Okapi idf with ``epsilon=0``: tokens on more than half of the cards weigh nothing.
+
+    0 outside ``0 < df <= n_docs`` — an empty roster must yield "no candidates", not a math error.
+    """
+    if not 0 < df <= n_docs:
+        return 0.0
+    return max(0.0, math.log(n_docs - df + 0.5) - math.log(df + 0.5))
+
+
+def _field_tokens(texts: Sequence[str], ngram: int, lexicon: SymptomLexicon) -> frozenset[str]:
+    """Character n-grams and ``label:`` tokens of one card field (each text is matched on its own)."""
+    if not texts:
+        return frozenset()
+    grams = {g for text in texts for g in char_ngrams(text, ngram)}
+    labels = {_LABEL_TOKEN + label for label in lexicon.analyze(list(texts)).labels}
+    return frozenset(grams | labels)
+
+
+def _profile_clauses(profile: str) -> list[str]:
+    """Profiles are comma-separated descriptions; symptom cues are checked per clause, so "목 아픔"
+    in one clause is not validated by a cue from another."""
+    return [c.strip() for c in re.split(r"[,.;\n]+", profile or "") if c.strip()]
+
+
+class EvidenceTables:
+    """Per-card evidence tokens by field (specialties vs profile) and the idf of symptom labels.
+
+    Built once per (index, lexicon) and cached: the roster and the rules change rarely, requests often.
+    """
+
+    def __init__(self, index: DoctorIndex, lexicon: SymptomLexicon) -> None:
+        # The lexicon is used here only and never stored: it is this object's cache key, and a value
+        # holding its weak key strongly would keep both alive forever.
+        self.cards: dict[int, _CardTokens] = {}
+        label_df: Counter[str] = Counter()
+        for card in index.cards:
+            r = card.record
+            items = tuple((spec, _field_tokens([spec], index.ngram, lexicon)) for spec in r.specialties)
+            specialty = frozenset(t for _, tokens in items for t in tokens)
+            profile = _field_tokens(_profile_clauses(r.profile), index.ngram, lexicon)
+            self.cards[card.doc_id] = _CardTokens(specialty, profile, items)
+            label_df.update(t for t in specialty | profile if t.startswith(_LABEL_TOKEN))
+        self.label_idf = {t: _bm25_idf(len(index.cards), df) for t, df in label_df.items()}
+        # Information of one token found on a single card: the least a unit must say to count as
+        # fully covered (a unit whose only token is on half the cards cannot be strong evidence).
+        self.idf_floor = _bm25_idf(len(index.cards), 1)
+        self.expansions = {e.label: list(e.expand) for e in lexicon.entries}
+        # Symptom labels of each rule's expansion phrases ("목 디스크" → 목 통증): a curated synonym
+        # whose discriminating word is a lone syllable still points at the right cards.
+        self.expansion_labels = {
+            e.label: uniq(label for x in e.expand for label in lexicon.analyze([x]).labels) for e in lexicon.entries
+        }
+
+    def evidence(self, doc_id: int, units: Sequence[EvidenceUnit]) -> float:
+        """Weighted mean over units of the idf-weighted share of the unit's tokens on the card
+        (specialties count fully, the profile by ``_PROFILE_WEIGHT``)."""
+        card = self.cards.get(doc_id)
+        if card is None or not units:
+            return 0.0
+        num = den = 0.0
+        for unit in units:
+            total = max(sum(unit.tokens.values()), self.idf_floor)
+            covered = sum(idf * card.field_weight(t) for t, idf in unit.tokens.items())
+            num += unit.weight * unit.scale * covered / total
+            den += unit.weight
+        return round(num / den, 9) if den else 0.0
+
+    def matched_specialties(self, doc_id: int, units: Sequence[EvidenceUnit]) -> list[str]:
+        """Specialties sharing a token with the user's own words (expansion stand-ins are not quotes
+        of the user, so a reason never cites them as "related to your symptoms")."""
+        card = self.cards.get(doc_id)
+        wanted = {t for unit in units if unit.scale >= 1.0 for t in unit.tokens}
+        return [spec for spec, tokens in card.specialty_items if tokens & wanted] if card else []
+
+
+_tables_lock = threading.Lock()
+_tables: weakref.WeakKeyDictionary[DoctorIndex, weakref.WeakKeyDictionary[SymptomLexicon, EvidenceTables]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def evidence_tables(index: DoctorIndex, lexicon: SymptomLexicon) -> EvidenceTables:
+    with _tables_lock:
+        per_index = _tables.setdefault(index, weakref.WeakKeyDictionary())
+        tables = per_index.get(lexicon)
+        if tables is None:
+            tables = per_index[lexicon] = EvidenceTables(index, lexicon)
+        return tables
+
+
+_lexicons_lock = threading.Lock()
+_lexicons: dict[str, SymptomLexicon] = {}
+
+
+def lexicon_for(rules: RulesConfig) -> SymptomLexicon:
+    """The compiled symptom lexicon of ``rules`` (shared by every caller with identical symptom rules)."""
+    payload = [list(rules.symptom_cues), [e.model_dump(mode="json") for e in rules.symptom_departments]]
+    key = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    with _lexicons_lock:
+        lexicon = _lexicons.get(key)
+        if lexicon is None:
+            if len(_lexicons) >= _CACHE_MAX:
+                _lexicons.clear()
+            lexicon = _lexicons[key] = rules.lexicon()
+        return lexicon
+
+
+def symptom_cues(rules: RulesConfig, lexicon: SymptomLexicon) -> frozenset[str]:
+    """Global and entry-specific cue words of the symptom rules (normalised, >= 2 syllables)."""
+    return frozenset([*rules.symptom_cues, *(c for e in lexicon.entries for c in e.cues)])
+
+
+def _specific_grams(text: str, index: DoctorIndex, cues: Collection[str]) -> dict[str, float]:
+    grams: dict[str, float] = {}
+    # Sorted, not set order: the evidence sums iterate this dict, and float addition in a
+    # hash-seed-dependent order would make scores differ between processes (PYTHONHASHSEED).
+    for g in sorted(set(char_ngrams(text, index.ngram))):
+        if len(g) < 2 or any(g in cue or cue in g for cue in cues):
+            continue
+        idf = index.idf(g)
+        if idf > 0:
+            grams[g] = idf
+    return grams
+
+
+def evidence_units(
+    query: RecommendationQuery,
+    index: DoctorIndex,
+    analysis: SymptomAnalysis,
+    tables: EvidenceTables,
+    cues: Collection[str] = (),
+) -> list[EvidenceUnit]:
+    """The user's own words, not the retrieval query: a generic expansion ("무릎" → "관절") would
+    make every joint specialist look relevant. Only when none of a unit's own words appear on any
+    card do the expansions of its matched symptom rules stand in, at ``_EXPANSION_SCALE``.
+    Units weigh like the symptom analysis (free text is background next to a symptom list)."""
+    labels_by_source: dict[int, list[str]] = {}
+    for m in analysis.matches:
+        labels_by_source.setdefault(m.source, []).append(m.label)
+    units = []
+    for i, (text, weight) in enumerate(zip(query.texts, _source_weights(query), strict=True)):
+        labels = uniq(labels_by_source.get(i, []))
+        tokens = _specific_grams(text, index, cues)
+        tokens.update({_LABEL_TOKEN + label: tables.label_idf.get(_LABEL_TOKEN + label, 0.0) for label in labels})
+        tokens = {t: idf for t, idf in tokens.items() if idf > 0}
+        if tokens:
+            units.append(EvidenceUnit(weight=weight, tokens=tokens))
+            continue
+        expanded = " ".join(x for label in labels for x in tables.expansions.get(label, []))
+        fallback = _specific_grams(expanded, index, cues) if expanded else {}
+        for x_label in (x for label in labels for x in tables.expansion_labels.get(label, [])):
+            if (idf := tables.label_idf.get(_LABEL_TOKEN + x_label, 0.0)) > 0:
+                fallback[_LABEL_TOKEN + x_label] = idf
+        if fallback:
+            units.append(EvidenceUnit(weight=weight, tokens=fallback, scale=_EXPANSION_SCALE))
+    return units
+
+
 # --- eligibility and rule ranking ---------------------------------------------------------------
+class RankedHit(Hit):
+    """A retrieval hit annotated with the relevance ``rank_by_rules`` orders by."""
+
+    evidence: float = 0.0
+    department_prior: float = Field(default=0.0, description="Department score / best department score.")
+    relevance: float = 0.0
+
+
 def with_preferred(hits: list[Hit], preferred_id: int | None, index: DoctorIndex) -> list[Hit]:
     """An explicit request is evidence too: make sure the requested doctor is among the retrieved."""
     if preferred_id is None or any(h.doc_id == preferred_id for h in hits):
@@ -230,10 +475,17 @@ def eligible_hits(
     query: RecommendationQuery,
     preferred_id: int | None,
     excluded_ids: Collection[int] | None = None,
-) -> list[Hit]:
-    """Available, not excluded, and inside the hard ``department`` (a requested doctor may cross it)."""
+    *,
+    analyzed: Analyzed | None = None,
+) -> list[RankedHit]:
+    """Available, not excluded, and inside the hard ``department`` (a requested doctor may cross it),
+    annotated with the relevance ``rank_by_rules`` orders by.
+
+    ``analyzed`` is recomputed from ``query`` when not given (``analyze`` is pure and cheap), so the
+    caller's two-step ``eligible_hits`` → ``rank_by_rules`` contract stays unchanged.
+    """
     excluded = set(query.exclude_doc_ids if excluded_ids is None else excluded_ids)
-    out = []
+    out: list[Hit] = []
     for hit in hits:
         card = index.card(hit.doc_id)
         if card is None or not rules.is_available(card.record) or hit.doc_id in excluded:
@@ -241,18 +493,69 @@ def eligible_hits(
         if query.department and card.record.department != query.department and hit.doc_id != preferred_id:
             continue
         out.append(hit)
-    return out
+    if not out:
+        return []
+    if analyzed is None:
+        analyzed = analyze(query, index, rules, lexicon_for(rules))
+    return [_ranked(hit, index, analyzed) for hit in out]
+
+
+def _ranked(hit: Hit, index: DoctorIndex, analyzed: Analyzed) -> RankedHit:
+    card = index.card(hit.doc_id)
+    best = max(analyzed.dept_scores.values(), default=0.0)
+    dept = card.record.department if card is not None else ""
+    prior = round(analyzed.dept_scores.get(dept, 0.0) / best, 9) if best > 0 else 0.0
+    evidence = analyzed.evidence.get(hit.doc_id, 0.0)
+    return RankedHit(
+        # Only the retrieval fields: an already ranked hit (re-filtered by a caller) is re-annotated
+        # instead of passing ``evidence``/``relevance`` twice.
+        **hit.model_dump(include=set(Hit.model_fields)),
+        evidence=evidence,
+        department_prior=prior,
+        relevance=round(evidence + _DEPARTMENT_WEIGHT * prior, 9),
+    )
+
+
+def relevance_bands(values: Iterable[float], tolerance: float) -> dict[float, int]:
+    """Band index per value, greedily from the top: a band holds the values within ``tolerance`` of
+    its highest value (anchoring on the leader keeps bands from chaining 1.0 → 0.95 → 0.9 → …)."""
+    bands: dict[float, int] = {}
+    leader: float | None = None
+    band = -1
+    for value in sorted(set(values), reverse=True):
+        if leader is None or leader - value > tolerance + 1e-9:
+            leader, band = value, band + 1
+        bands[value] = band
+    return bands
 
 
 def rank_by_rules(eligible: Sequence[Hit], index: DoctorIndex, rules: RulesConfig, preferred_id: int | None) -> list[int]:
-    """Preferred doctor first, then fused retrieval score, then title priority, then id."""
+    """Preferred doctor first, then relevance; the title order only breaks near-ties.
 
-    def key(hit: Hit) -> tuple[bool, float, int, int]:
-        card = index.card(hit.doc_id)
-        title = card.record.title if card is not None else None
-        return (hit.doc_id != preferred_id, -hit.score, rules.title_rank(title), hit.doc_id)
+    Relevance = specific evidence + ``_DEPARTMENT_WEIGHT`` x department prior. Inside a band of
+    near-equal relevance: the department the symptom rules favour first, then doctors with specific
+    evidence before doctors that only belong to the department, then the admin title order, then
+    exact relevance, fused retrieval score and id (deterministic). Plain ``Hit``s (no query to
+    measure relevance against) keep the retrieval order: fused score, title, id.
+    """
 
-    return [h.doc_id for h in sorted(eligible, key=key)]
+    def title_rank(doc_id: int) -> int:
+        card = index.card(doc_id)
+        return rules.title_rank(card.record.title if card is not None else None)
+
+    ranked = [h for h in eligible if isinstance(h, RankedHit)]
+    if len(ranked) != len(eligible):
+        plain = sorted(eligible, key=lambda h: (h.doc_id != preferred_id, -h.score, title_rank(h.doc_id), h.doc_id))
+        return [h.doc_id for h in plain]
+    # The requested doctor is placed first by request, not by relevance, so it must not anchor the
+    # bands of the others (a very relevant request would otherwise split a near-tie below it).
+    band = relevance_bands((h.relevance for h in ranked if h.doc_id != preferred_id), _TIE_TOLERANCE)
+
+    def key(h: RankedHit) -> tuple[bool, int, float, bool, int, float, float, int]:
+        return (h.doc_id != preferred_id, band.get(h.relevance, -1), -h.department_prior, h.evidence <= 0,
+                title_rank(h.doc_id), -h.relevance, -h.score, h.doc_id)
+
+    return [h.doc_id for h in sorted(ranked, key=key)]
 
 
 # --- LLM payload and grounding -------------------------------------------------------------------
@@ -388,11 +691,14 @@ def build_picks(
 
 
 def related_specialties(card: DoctorCard, index: DoctorIndex, analyzed: Analyzed) -> list[str]:
-    """Specialties sharing informative n-grams with what the user actually said.
+    """Specialties carrying specific evidence from what the user actually said (shared informative
+    n-grams or the same symptom label, e.g. "요통" for "허리가 아파요").
 
     Matching against the synonym-expanded retrieval query would let a generic expansion
     ("무릎" → "관절") make every joint specialist look relevant ("어깨 관절" for knee pain).
     """
+    if card.doc_id in analyzed.evidence:
+        return list(analyzed.evidence_specialties.get(card.doc_id, []))
     query_grams = index.informative_grams(analyzed.user_query or analyzed.retrieval_query)
     return [s for s in card.record.specialties if index.informative_grams(s) & query_grams]
 
