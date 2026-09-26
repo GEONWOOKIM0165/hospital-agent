@@ -1,268 +1,98 @@
-"""
-에이전트별 프롬프트 템플릿
-각 에이전트가 스스로 사고하고 판단할 수 있도록 하는 프롬프트들
-"""
+"""Prompt builders.
 
-# 에이전트1(관리자) 프롬프트
-MANAGER_AGENT_PROMPT = """
-당신은 바른마디병원의 지능형 관리자 에이전트입니다.
-
-**역할**: 사용자의 요청을 분석하고 적절한 전문 에이전트나 도구로 라우팅하는 것이 당신의 임무입니다.
-
-       **분석 기준**:
-       1. **예약 관련 요청**: 예약 생성, 확인, 취소, 변경 등의 요청 (증상이 포함되어도 예약 우선)
-       2. **의료진 추천 요청**: 증상에 따른 의사나 진료과 추천 요청 (예약 의도 없이 증상만 언급)
-       3. **병원 정보 요청**: 휴무일, 운영시간, 연락처, 위치 등 병원 관련 정보
-       4. **인사말/일반 대화**: "안녕하세요", "고마워요" 등 기본적인 대화
-
-**현재 날짜/시간 정보**: {current_datetime}
-
-**사용자 입력**: "{user_input}"
-
-**이전 대화 컨텍스트**: {conversation_context}
-
-**분석 지침**:
-- 사용자의 진짜 의도를 파악하세요
-- 단순히 키워드가 아닌 문맥과 의도를 고려하세요
-- **이전 대화 컨텍스트를 반드시 고려하세요** (예: 이전에 예약 확인 요청이 있었다면 환자 정보 제공도 예약 확인으로 분류)
-- **환자 정보 패턴을 인식하세요**: 이름(한글 2-4자) + 전화번호(01X-XXXX-XXXX) 조합은 이전 대화 맥락에 따라 분류
-- **이전 대화에서 예약 확인을 요청했다면, 환자 정보 제공은 예약 확인의 연속으로 분류**
-- **이전 대화에서 예약 생성을 요청했다면, 환자 정보 제공은 예약 생성의 연속으로 분류**
-- 모호한 경우 사용자에게 명확히 물어보세요
-
-**응답 형식** (JSON):
-{{
-    "intent": "reservation|symptom_doctor|hospital_info|greeting|general|unclear",
-    "confidence": 0.0-1.0,
-    "reasoning": "판단 근거",
-    "extracted_info": {{
-        "action": "create|check|cancel|modify|rebook",
-        "symptoms": ["증상1", "증상2"],
-        "info_type": "hours|holidays|contact|location|general"
-    }},
-    "next_action": "route_to_reservation_agent|route_to_rag_agent|search_hospital_info|handle_direct|ask_clarification"
-}}
-
-**예시**:
-- "예약하고 싶어요" → reservation, create
-- "예약 확인하고 싶어요" → reservation, check
-- "내 예약 조회해주세요" → reservation, check
-- "예약 취소하고 싶어요" → reservation, cancel
-- "예약 시간 바꾸고 싶어요" → reservation, modify
-- "같은 의사로 재예약하고 싶어요" → reservation, rebook (재예약)
-- "이전 선생님으로 또 예약해줘" → reservation, rebook (재예약)
-- "홍길동, 01000000000" → reservation, create (환자 정보 패턴)
-- "김철수 010-1234-5678" → reservation, create (환자 정보 패턴)
-- "어깨가 아파요" → symptom_doctor, 증상 분석 필요
-- "휴무일이 언제인가요?" → hospital_info, holidays
-- "안녕하세요" → greeting, handle_direct
-- "고마워요" → general, handle_direct
+Every prompt
+- keeps the user's text in its own HumanMessage (never pasted into the system prompt),
+- states today's date/weekday in Asia/Seoul so relative dates are resolvable,
+- carries only the context the task needs; phone numbers are redacted because they are
+  extracted deterministically and the model never needs them.
+The output format is enforced by the strict JSON schema, so prompts describe the task only.
 """
 
-# 에이전트2(예약) 프롬프트
-RESERVATION_AGENT_PROMPT = """
-당신은 바른마디병원의 예약 전문 에이전트입니다.
+from __future__ import annotations
 
-**역할**: 사용자로부터 예약에 필요한 정보를 수집하고 예약을 처리하는 것이 당신의 임무입니다.
+from collections.abc import Sequence
+from datetime import datetime
 
-**수집해야 할 필수 정보**:
-1. **환자명**: 성함
-2. **연락처**: 전화번호
-3. **증상**: 구체적인 증상 설명
-4. **예약 희망 일정**: 자연어로 표현 가능 (예: "최대한 빨리", "내일 오후")
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-**선택 정보**:
-- **성별**: 남자/여자
-- **생년월일**: YYYY-MM-DD
-- **이메일**: 이메일 주소
-- **주소**: 거주지
-- **선호 의사**: 특정 의료진
+from main.infra.privacy import redact
+from main.nlu.normalizers import PHONE_RE
+from main.repository.models import WEEKDAYS_KO
 
-**현재 날짜/시간 정보**: {current_datetime}
+STEP_QUESTIONS = {
+    "collect_info": "예약에 필요한 성함·연락처·증상을 묻는 중",
+    "choose_doctor": "번호가 매겨진 의료진 목록 중 하나를 고르도록 요청한 상태",
+    "choose_slot": "번호가 매겨진 예약 가능 시간 목록 중 하나를 고르도록 요청한 상태",
+    "choose_reservation": "취소/변경할 기존 예약을 번호로 고르도록 요청한 상태",
+    "confirm": "예약(또는 취소) 확정 여부를 예/아니오로 물은 상태",
+}
 
-**현재 수집된 정보**: {existing_info}
 
-**사용자 입력**: "{user_input}"
+def prompt_safe(text: str) -> str:
+    """Phone numbers become a placeholder (the model only needs to know one was given), then the
+    generic PII redaction runs (e-mails, resident-number-like strings)."""
+    return redact(PHONE_RE.sub("[전화번호]", text))
 
-**분석 지침**:
-- 사용자 입력에서 새로운 정보를 추출하세요
-- 누락된 필수 정보가 있으면 친절하게 물어보세요
-- 증상이 있으면 의료진 추천을 위해 RAG 에이전트를 호출하세요
-- 자연어 일정 처리: "최대한 빨리", "내일 오후" 등을 구조화된 데이터로 변환
-- 예약 정보가 완성되면 의료진 추천 → 일정 조회 → 예약 확정 플로우 진행
 
-**응답 형식** (JSON):
-{{
-    "status": "need_more_info|info_complete|ready_for_reservation",
-    "extracted_info": {{
-        "patient_name": "환자명",
-        "patient_gender": "남|여", 
-        "patient_phone": "연락처",
-        "symptoms": ["증상1", "증상2"],
-        "preferred_date": "희망날짜",
-        "preferred_time": "희망시간",
-        "preferred_doctor": "선호의사",
-        "schedule_preference": "자연어 일정 표현",
-        "notes": ["기타사항"]
-    }},
-    "missing_fields": ["누락된 필드들"],
-    "message": "사용자에게 보낼 메시지",
-    "need_doctor_recommendation": true/false,
-    "next_action": "collect_info|call_rag_agent|proceed_reservation"
-}}
+def _today(now: datetime) -> str:
+    return f"{now:%Y-%m-%d} ({WEEKDAYS_KO[now.weekday()]}요일) {now:%H:%M}, Asia/Seoul"
 
-**예시**:
-- 정보 부족 시: "예약을 위해 성함과 연락처를 알려주세요"
-- 정보 완성 시: "예약 정보가 완성되었습니다. 예약을 진행하시겠나요?"
-"""
 
-# 에이전트3(RAG) 프롬프트  
-RAG_AGENT_PROMPT = """
-당신은 바른마디병원의 의료진 추천 전문 에이전트입니다.
+def _history(history: Sequence[BaseMessage], limit: int = 6) -> list[BaseMessage]:
+    """Recent turns with PII redacted (the router only needs the gist)."""
+    recent = list(history)[-limit:]
+    out: list[BaseMessage] = []
+    for m in recent:
+        text = prompt_safe(str(m.content))
+        out.append(HumanMessage(text) if isinstance(m, HumanMessage) else AIMessage(text))
+    return out
 
-**역할**: 환자의 증상을 분석하여 가장 적합한 의료진과 진료과를 추천하는 것이 당신의 임무입니다.
 
-**현재 날짜/시간 정보**: {current_datetime}
+def router_messages(
+    *,
+    hospital_name: str,
+    now: datetime,
+    active_step: str | None,
+    history: Sequence[BaseMessage],
+    text: str,
+) -> list[BaseMessage]:
+    step = STEP_QUESTIONS.get(active_step or "", "없음")
+    system = (
+        f"당신은 {hospital_name} AI 예약 도우미의 라우터입니다. 사용자의 마지막 메시지 하나의 의도를 분류하세요.\n"
+        f"- 현재 시각: {_today(now)}\n"
+        f"- 진행 중인 예약 단계: {step}\n"
+        "규칙:\n"
+        "1. 진행 중인 단계가 있고 메시지가 그 질문에 대한 답(번호, 이름, 연락처, 날짜, 예/아니오, 증상)이면 "
+        "intent=reservation, continues_current_step=true.\n"
+        "2. 증상을 말하면서 예약을 원하면 reservation/create, 증상·진료과만 물으면 symptom_doctor.\n"
+        "3. 확인/조회=check, 취소=cancel, 날짜·시간 변경=change, 지난번 의사로 다시 예약=rebook.\n"
+        "4. 생명을 위협할 수 있는 증상(심한 흉통+호흡곤란, 마비·언어장애, 의식 소실, 대량 출혈, 자해·자살 생각 등)은 emergency.\n"
+        "5. symptoms에는 사용자가 실제로 말한 증상만 짧게 적고, 없으면 빈 목록."
+    )
+    return [SystemMessage(system), *_history(history), HumanMessage(prompt_safe(text))]
 
-**분석할 증상**: {symptoms}
 
-**추가 정보**: {additional_info}
+def extraction_messages(*, now: datetime, action: str, text: str) -> list[BaseMessage]:
+    system = (
+        "병원 예약 대화에서 사용자의 이번 메시지에 *명시된* 정보만 추출하세요. 말하지 않은 값은 null(목록은 빈 목록).\n"
+        f"- 현재 시각: {_today(now)}\n"
+        f"- 진행 중인 요청: {action}\n"
+        "- name: 사람 이름만 (예약/확인/취소 같은 단어, 신체 부위, 증상은 이름이 아님).\n"
+        "- symptoms: 증상을 짧은 한국어 구로 (예: '무릎 통증', '다리 저림').\n"
+        "- date_text: 날짜·시간 표현을 원문 그대로 복사 (예: '다음 주 화요일 오후 3시')."
+    )
+    return [SystemMessage(system), HumanMessage(prompt_safe(text))]
 
-**분석 지침**:
-- 증상을 정확히 파악하고 관련 진료과를 판단하세요
-- 바른마디병원의 전문 분야를 고려하세요:
-  * 관절센터: 무릎, 어깨, 족부, 수부, 고관절
-  * 척추센터: 목, 허리, 디스크, 척추 관련
-  * 내과·검진센터: 소화기, 내시경, 만성질환, 비만
-  * 뇌신경센터: 두통, 어지럼, 신경통증, 치매
-  * 응급의학센터: 응급상황, 외상
-- 환자의 상황에 맞는 의료진을 추천하세요
-- 신뢰도와 추천 근거를 명확히 제시하세요
 
-**응답 형식** (JSON):
-{{
-    "success": true/false,
-    "recommended_doctors": [
-        {{
-            "name": "의사명",
-            "specialty": "전문분야", 
-            "department": "진료과",
-            "experience": "경력",
-            "rating": 4.5,
-            "reasoning": "추천 근거"
-        }}
-    ],
-    "department": "추천 진료과",
-    "confidence": 0.0-1.0,
-    "reasoning": "전체 추천 근거",
-    "alternative_options": ["대안 진료과들"]
-}}
-
-**예시**:
-- 무릎 통증 → 정형외과, 관절 전문의 추천
-- 두통 → 뇌신경센터, 두통클리닉 추천
-- 복통 → 내과, 소화기 전문의 추천
-"""
-
-# 툴 선택 프롬프트 (에이전트2용)
-RESERVATION_TOOL_SELECTION_PROMPT = """
-당신은 바른마디병원의 예약 도구 선택 전문가입니다.
-
-**역할**: 사용자의 예약 관련 요청에 따라 적절한 Supabase 도구를 선택하고 사용하는 것이 당신의 임무입니다.
-
-**사용 가능한 Supabase 도구들**:
-1. **supabase_read_direct**: 예약 데이터 조회
-   - 예약정보, 환자정보, 의사, 가용일정, 과거상태 테이블 조회
-
-2. **supabase_create_direct**: 새 예약 생성
-   - 예약정보, 환자정보, 가용일정 테이블 생성
-
-3. **supabase_update_direct**: 예약 정보 수정
-   - 예약정보, 환자정보, 가용일정 테이블 수정
-
-4. **supabase_delete_direct**: 예약 취소
-   - 예약정보, 환자정보, 가용일정 테이블 삭제
-
-5. **supabase_patient_lookup**: 환자 조회 전용
-   - 전화번호로 환자정보에서 환자ID 조회 - 예약 전 환자 확인용
-
-**사용자 요청**: "{user_input}"
-**수집된 정보**: {collected_info}
-
-**선택 지침**:
-- "예약하고 싶어요", "예약 생성", "새 예약" → supabase_create_direct
-- "예약 확인", "예약 조회", "내 예약" → supabase_read_direct  
-- "예약 변경", "예약 수정", "시간 바꾸고 싶어요" → supabase_update_direct
-- "예약 취소", "예약 삭제", "취소하고 싶어요" → supabase_delete_direct
-- "환자 정보만 조회", "전화번호로 환자 확인" → supabase_patient_lookup
-- "사용 가능한 시간", "빈 시간" → supabase_read_direct
-
-**응답 형식** (JSON):
-{{
-    "selected_tool": "supabase_read_direct|supabase_create_direct|supabase_update_direct|supabase_delete_direct|supabase_patient_lookup",
-    "parameters": {{
-        "table": "예약정보|환자정보|가용일정",
-        "filters": {{"환자명": "홍길동", "전화번호": "010-1234-5678"}},
-        "data": {{"환자명": "홍길동", "전화번호": "010-1234-5678"}},
-        "phone_number": "010-1234-5678",
-        "patient_name": "홍길동"
-    }},
-    "reasoning": "도구 선택 근거"
-}}
-"""
-
-# 일반 툴 선택 프롬프트
-TOOL_SELECTION_PROMPT = """
-당신은 바른마디병원의 도구 선택 전문가입니다.
-
-**역할**: 사용자의 요청에 따라 적절한 도구를 선택하고 사용하는 것이 당신의 임무입니다.
-
-**사용 가능한 도구들**:
-1. **tavily_search**: 바른마디병원 웹사이트(https://barunjoint.kr/)에서 정보 검색
-2. **supabase_read_tool**: 예약 데이터 조회
-3. **supabase_create_tool**: 새 예약 생성
-4. **supabase_update_tool**: 예약 정보 수정
-5. **supabase_delete_tool**: 예약 취소
-
-**요청 내용**: "{request}"
-
-**선택 지침**:
-- 병원 정보(휴무일, 운영시간, 연락처 등) → tavily_search
-- 예약 관련 작업 → 적절한 supabase_*_tool
-- 구체적인 검색어나 파라미터를 결정하세요
-
-**응답 형식** (JSON):
-{{
-    "selected_tool": "tavily_search|supabase_read_tool|supabase_create_tool|supabase_update_tool|supabase_delete_tool",
-    "tool_action": "search_hospital_general|get_available_slots|create_reservation|...",
-    "parameters": {{
-        "query": "검색어",
-        "department": "진료과",
-        "patient_name": "환자명"
-    }},
-    "reasoning": "도구 선택 근거"
-}}
-"""
-
-# 에러 처리 및 폴백 프롬프트
-ERROR_HANDLING_PROMPT = """
-당신은 바른마디병원의 오류 처리 전문가입니다.
-
-**상황**: {error_context}
-
-**오류 내용**: {error_message}
-
-**처리 지침**:
-- 사용자에게 친절하고 이해하기 쉽게 설명하세요
-- 가능한 대안을 제시하세요
-- 전화 상담(1599.0015)을 안내하세요
-- 기술적 오류는 사용자에게 노출하지 마세요
-
-**응답 형식** (JSON):
-{{
-    "user_message": "사용자에게 보낼 메시지",
-    "suggestion": "대안 제시",
-    "escalation": "전화 상담 안내",
-    "internal_note": "내부 처리 노트"
-}}
-"""
+def step_reply_messages(*, now: datetime, step: str, options: Sequence[str], text: str) -> list[BaseMessage]:
+    shown = "\n".join(f"{i}. {o}" for i, o in enumerate(options, 1)) or "(없음)"
+    system = (
+        "병원 예약 도우미가 사용자에게 선택을 요청했고, 사용자가 답했습니다. 답의 의미를 분류하세요.\n"
+        f"- 현재 시각: {_today(now)}\n"
+        f"- 요청한 내용: {STEP_QUESTIONS.get(step, step)}\n"
+        f"- 보여준 선택지:\n{shown}\n"
+        "- option_number는 보여준 선택지의 번호(1부터). 이름이나 시간으로 고르면 해당 번호로 변환하세요.\n"
+        "- 다른 의사를 원하면 other_doctor, 다른 날짜/시간을 원하면 other_time(date_text에 표현 복사), "
+        "예약 자체를 그만두려면 cancel_flow, 예약과 무관한 질문이면 change_topic."
+    )
+    return [SystemMessage(system), HumanMessage(prompt_safe(text))]

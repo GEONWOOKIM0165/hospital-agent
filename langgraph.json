@@ -1,7 +1,8 @@
 {
   "dependencies": ["."],
   "graphs": {
-    "medical_reservation": "./main/langgraph_workflow.py:create_hospital_reservation_workflow"
+    "medical_reservation": "./graph.py:graph"
   },
-  "env": "./.env"
+  "env": "./.env",
+  "python_version": "3.11"
 }

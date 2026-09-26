@@ -1,168 +1,126 @@
-# langgraph_state.py
-"""
-LangGraph 상태 모델 정의
-병원 예약 시스템의 전체 워크플로우 상태를 관리
-"""
-from typing import Any, Dict, List, Optional, Union
-try:
-    from typing_extensions import TypedDict
-except ImportError:
-    from typing import TypedDict
-import uuid
-from datetime import datetime
-from langchain_core.messages import BaseMessage
+"""Graph state for the hospital reservation assistant.
 
-class HospitalReservationState(TypedDict):
-    """병원 예약 시스템의 전체 상태"""
-    
-    # 기본 정보
+Design
+- ``messages`` uses the ``add_messages`` reducer: nodes return only *new* messages and the
+  conversation accumulates across turns in the checkpointer (one thread per session).
+- Everything else is overwritten by partial updates; nodes never mutate state in place.
+- Per-turn keys (``route``, ``safety``, ``bot_response``, ``error``...) are reset by the entry
+  node, so nothing from a previous turn can leak into the next one ("sticky error" in v1).
+- The reservation flow keeps its progress in one typed sub-dict, ``reservation``, whose
+  ``step`` says what the assistant is waiting for. There are no hidden magic keys.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal, TypedDict
+
+from langchain_core.messages import AnyMessage, HumanMessage
+from langgraph.graph.message import add_messages
+
+# What the reservation flow is waiting for from the user.
+ReservationStep = Literal[
+    "idle",
+    "collect_info",  # name / phone / symptoms
+    "choose_doctor",
+    "choose_slot",
+    "choose_reservation",  # which existing reservation to cancel/change
+    "done",
+]
+ACTIVE_STEPS: frozenset[str] = frozenset(
+    {"collect_info", "choose_doctor", "choose_slot", "choose_reservation"}
+)
+
+ResponseKind = Literal[
+    "reservation", "recommendation", "info", "greeting", "general", "emergency", "crisis", "error"
+]
+
+
+class ReservationData(TypedDict, total=False):
+    action: str  # create | check | cancel | change | rebook
+    step: ReservationStep
+    status: str  # v1-compatible status label (need_patient_info, need_doctor_selection, completed, ...)
+    patient_name: str | None
+    phone: str | None
+    gender: str | None
+    symptoms: list[str]
+    preferred_doctor: str | None
+    date_pref: dict[str, Any] | None  # DatePreference (JSON)
+    time_window: dict[str, Any] | None  # TimeWindow (JSON), e.g. "3시 이후"
+    recommendation: dict[str, Any] | None  # Recommendation (JSON)
+    doctor_options: list[dict[str, Any]]  # exactly what the user was shown, in order
+    selected_doctor: dict[str, Any] | None
+    excluded_doc_ids: list[int]
+    slot_options: list[dict[str, Any]]
+    selected_slot: dict[str, Any] | None
+    reservation_options: list[dict[str, Any]]
+    target_reservation: dict[str, Any] | None
+    last_booking: dict[str, Any] | None
+
+
+class HospitalReservationState(TypedDict, total=False):
+    messages: Annotated[list[AnyMessage], add_messages]
     session_id: str
+    # --- per turn (reset by safety_guard) ---
     user_query: str
-    timestamp: str
-    
-    # LangGraph Studio UI chat 기능을 위한 messages 필드
-    messages: List[BaseMessage]
-    
-    # 대화 히스토리
-    conversation_history: List[str]  # 단순화: ["user: 메시지", "assistant: 응답"]
-    
-    # Intent 분류
-    user_intent: str  # "create", "check", "cancel"
-    intent_classified: bool
-    
-    # 사용자 정보
-    personal_info: str  # JSON 문자열로 저장
-    
-    # 예약 정보
-    reservation_meta: str  # JSON 문자열로 저장
-    
-    # 파싱 결과
-    parsed_data: str  # JSON 문자열로 저장
-    parsing_complete: bool
-    
-    # 증상 매핑 결과
-    mapped_symptoms: str  # JSON 문자열로 저장
-    symptom_mapping_complete: bool
-    
-    # 의사 매핑 결과
-    mapped_doctors: str  # JSON 문자열로 저장
-    doctor_mapping_complete: bool
-    
-    # 스케줄 확인 결과
-    available_slots: str  # JSON 문자열로 저장
-    selected_slot: str  # JSON 문자열로 저장
-    schedule_check_complete: bool
-    
-    # 최종 예약 정보
-    final_reservation: str  # JSON 문자열로 저장
-    reservation_created: bool
-    
-    # Supabase 저장 관련
-    supabase_saved: bool
-    supabase_reservation_id: int
-    
-    # 응답 정보
+    route: dict[str, Any] | None  # RouteDecision (JSON)
+    safety: dict[str, Any] | None  # SafetyAssessment (JSON)
     bot_response: str
-    response_generated: bool
-    
-    # 세션 상태 관리
-    session_step: str  # "initial", "waiting_confirmation", "completed"
-    conversation_round: int
-    
-    # 2차 대화 관련
-    second_intent: str  # "confirm", "modify", "other"
-    second_intent_classified: bool
-    
-    # 대기 중인 데이터
-    pending_slots: str  # JSON 문자열로 저장
-    pending_reservation_info: str  # JSON 문자열로 저장
-    
-    # 예약 확인 관련
-    found_reservations: str  # JSON 문자열로 저장
-    reservation_check_complete: bool
-    
-    # 에러 정보
-    error: str
-    error_step: str
-    
-    # 새로운 에이전트 시스템 필드들
-    manager_result: Optional[Dict[str, Any]]
-    routing_info: Optional[Dict[str, Any]]
-    manager_complete: bool
-    
-    reservation_result: Optional[Dict[str, Any]]
-    reservation_info: Optional[Dict[str, Any]]
-    reservation_status: str
-    reservation_complete: bool
-    
-    rag_result: Optional[Dict[str, Any]]
-    rag_complete: bool
-    
-    response_complete: bool
-    
-    # 컨텍스트 정보
-    context: Optional[Dict[str, Any]]
+    response_kind: ResponseKind | None
+    notice: str | None  # short note a node wants prefixed to the next message it writes
+    error: str | None
+    error_step: str | None
+    # --- persistent across turns ---
+    reservation: ReservationData
+    recommendation: dict[str, Any] | None  # last symptom → doctor recommendation
 
-def create_initial_state(user_query: str = "", session_id: Optional[str] = None) -> HospitalReservationState:
-    """초기 상태 생성"""
-    from langchain_core.messages import HumanMessage
-    
-    return HospitalReservationState(
-        session_id=session_id or str(uuid.uuid4()),
-        user_query=user_query,
-        timestamp=datetime.now().isoformat(),
-        messages=[HumanMessage(content=user_query)] if user_query else [],
-        conversation_history=[],
-        user_intent="",
-        intent_classified=False,
-        personal_info="{}",
-        reservation_meta="{}",
-        parsed_data="{}",
-        parsing_complete=False,
-        mapped_symptoms="[]",
-        symptom_mapping_complete=False,
-        mapped_doctors="[]",
-        doctor_mapping_complete=False,
-        available_slots="[]",
-        selected_slot="{}",
-        schedule_check_complete=False,
-        final_reservation="{}",
-        reservation_created=False,
-        supabase_saved=False,
-        supabase_reservation_id=0,
-        bot_response="",
-        response_generated=False,
-        # 세션 상태 관리
-        session_step="initial",
-        conversation_round=0,
-        # 2차 대화 관련
-        second_intent="",
-        second_intent_classified=False,
-        # 대기 중인 데이터
-        pending_slots="[]",
-        pending_reservation_info="{}",
-        # 예약 확인 관련
-        found_reservations="[]",
-        reservation_check_complete=False,
-        # 에러 정보
-        error="",
-        error_step="",
-        
-        # 새로운 에이전트 시스템 필드들
-        manager_result=None,
-        routing_info=None,
-        manager_complete=False,
-        
-        reservation_result=None,
-        reservation_info=None,
-        reservation_status="",
-        reservation_complete=False,
-        
-        rag_result=None,
-        rag_complete=False,
-        
-        response_complete=False,
-        
-        # 컨텍스트 정보
-        context=None
+
+def new_reservation(action: str = "create") -> ReservationData:
+    return ReservationData(
+        action=action,
+        step="idle",
+        status="started",
+        patient_name=None,
+        phone=None,
+        gender=None,
+        symptoms=[],
+        preferred_doctor=None,
+        date_pref=None,
+        time_window=None,
+        recommendation=None,
+        doctor_options=[],
+        selected_doctor=None,
+        excluded_doc_ids=[],
+        slot_options=[],
+        selected_slot=None,
+        reservation_options=[],
+        target_reservation=None,
+        last_booking=None,
     )
+
+
+def turn_reset() -> dict[str, Any]:
+    """Keys every turn starts from."""
+    return {
+        "route": None,
+        "safety": None,
+        "bot_response": "",
+        "response_kind": None,
+        "notice": None,
+        "error": None,
+        "error_step": None,
+    }
+
+
+def create_initial_state(user_query: str, session_id: str = "default") -> HospitalReservationState:
+    """Input for one user turn (kept for v1 compatibility)."""
+    return HospitalReservationState(
+        messages=[HumanMessage(content=user_query)], session_id=session_id, user_query=user_query
+    )
+
+
+def last_user_text(state: HospitalReservationState) -> str:
+    for message in reversed(state.get("messages") or []):
+        if isinstance(message, HumanMessage):
+            content = message.content
+            return content if isinstance(content, str) else str(content)
+    return state.get("user_query") or ""

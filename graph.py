@@ -1,13 +1,11 @@
-"""
-LangGraph Studio UI에서 사용할 메인 그래프
-Chat 기능을 위한 messages 키가 포함된 그래프
-"""
-from main.langgraph_workflow import create_hospital_reservation_workflow
-from main.langgraph_state import HospitalReservationState
-from langchain_core.messages import HumanMessage, AIMessage
+"""LangGraph Studio / LangGraph API entry point (see ``langgraph.json``).
 
-# LangGraph Studio UI에서 사용할 그래프
-graph = create_hospital_reservation_workflow()
+Compiled *without* a checkpointer: the LangGraph API server supplies its own persistence.
+Importing this module needs no network access and no API keys (degraded mode without them).
+"""
 
-# LangGraph Studio UI에서 인식할 수 있도록 graph 변수로 export
+from main.langgraph_workflow import build_graph
+
+graph = build_graph()
+
 __all__ = ["graph"]
