@@ -5,10 +5,13 @@
 
 ## 처리 흐름
 
-1. **라우팅** — 매니저 `classify`(LLM) vs `route_without_llm`(규칙): 의도 정확도·macro-F1·의도별 P/R·예약 action·혼동 행렬
+1. **라우팅** — 매니저 `classify`(LLM) vs `route_without_llm`(규칙): 의도 정확도·macro-F1·의도별 P/R·예약 action·혼동 행렬,
+   응급(119)·위기(109) 파이프라인 recall과 안내 등급 혼동(`crisis_as_emergency` 등)
 2. **슬롯** — `harvest`(그래프와 동일): 이름·전화·성별·선호 의사·증상(느슨한 포함 매칭) P/R/F1, 날짜 필드 exact
 3. **추천** — `DoctorRecommender`(LLM+임베딩 vs 규칙): 진료과 top-1, 의사 hit@3, 근거성 100%·가용성 위반 0
-4. **안전** — `screen()`(+LLM 라우터 승격): 등급별 P/R, 응급·위기 recall 100%, 과잉 판정 목록
+4. **안전** — `screen()`(+LLM 라우터 경보): 등급별 P/R, 응급·위기 recall 100%, 과잉 판정 목록
+   - 라우터 경보(LLM 라우터만 응급·위기로 본 메시지)는 그래프와 똑같이 `review_router_alarm`(SafetyReview 2차 검토)을
+     거칩니다: emergency/crisis만 승격, 나머지는 기각 후 규칙 라우터로 처리. 확인·기각 수를 리포트에 표시(라우팅도 동일)
 5. **대화** — `ConversationService`로 스크립트 대화 실행: 기대 결과 일치, **확인 전 쓰기 0건**, 예약까지 턴 수
 
 결과: `reports/latest.md`(요약표·혼동 행렬·실패 예시, 전화번호·환자명 마스킹) + `reports/latest.json`.

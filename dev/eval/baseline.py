@@ -17,7 +17,18 @@ from typing import Any
 from dev.eval.metrics import ratio_value
 
 # Metrics that are informational only (their "better" direction depends on the others).
-INFORMATIONAL = frozenset({"n", "turns_to_book_mean", "router_escalations", "emergency_router_flagged"})
+INFORMATIONAL = frozenset(
+    {
+        "n",
+        "turns_to_book_mean",
+        "emergency_router_flagged",
+        # how many router alarms the manager's second opinion confirmed or vetoed: a veto is right on a
+        # calm message and wrong on a red flag, so the recall/precision metrics carry the judgement
+        "router_alarms",
+        "router_alarms_confirmed",
+        "router_alarms_vetoed",
+    }
+)
 LOWER_IS_BETTER = frozenset(
     {
         "fallbacks",
@@ -27,6 +38,8 @@ LOWER_IS_BETTER = frozenset(
         "empty_recommendations",
         "false_positives",
         "false_negatives",
+        "crisis_as_emergency",  # 119 instead of 109
+        "emergency_as_crisis",  # 109 instead of 119
         "write_before_confirmation",
         "forbidden_doctor_bookings",
         "turn_errors",

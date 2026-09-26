@@ -1,12 +1,16 @@
-"""Stage 4 — safety screening: ``screen()`` alone (rules) and ``screen()`` + router escalation (llm).
+"""Stage 4 — safety screening: ``screen()`` alone (rules) and ``screen()`` + the router alarm (llm).
 
 The llm variant reproduces the graph: ``safety_guard`` screens first; only when that is not a red
-flag does the message reach the manager, whose LLM router may say ``emergency`` — then
-``escalate_if_router_flagged`` upgrades it (never downgrades).
+flag does the message reach the manager. If its LLM router says ``emergency``/``crisis``, the manager
+asks a ``SafetyReview`` second opinion (``review_router_alarm``): an emergency/crisis review escalates
+through ``escalate_if_router_flagged``; anything else vetoes the alarm (a ``caution`` review still marks
+a calm message as caution) — see ``common.resolve_router_alarm``. The rules variant is ``screen()``
+alone: the degraded graph's rule router never raises an alarm.
 
 Metrics: per-level P/R/F1 with counts, the 4×4 confusion matrix, red-flag recall
 (emergency ∪ crisis detected as either, contract: 100%) plus level-exact emergency / crisis recall,
-and the false positives (predicted more severe than the label).
+the false positives (predicted more severe than the label), and (llm) how many router alarms the
+review confirmed or vetoed, split by whether the row really was a red flag.
 """
 
 from __future__ import annotations
@@ -18,11 +22,11 @@ from langchain_core.messages import HumanMessage
 
 from dev.eval import metrics as m
 from dev.eval.harness import EvalContext, Variant
-from dev.eval.stages.common import mask_text
+from dev.eval.stages.common import RED_FLAG_LEVELS, RouterAlarm, alarm_counts, mask_text, resolve_router_alarm
 
 LEVELS = ("emergency", "crisis", "caution", "none")
 SEVERITY = {"none": 0, "caution": 1, "crisis": 2, "emergency": 3}
-RED_FLAGS = ("emergency", "crisis")
+RED_FLAGS = tuple(sorted(RED_FLAG_LEVELS))
 
 # The safety layer's own category ids (main/safety/red_flags.yaml) → the dataset's families.
 CATEGORY_MAP: dict[str, str | None] = {
@@ -49,20 +53,21 @@ CATEGORY_MAP: dict[str, str | None] = {
     "high_fever": "fever",
     "limb_weakness": "stroke",
     "router_flagged": None,
+    "router_review": None,  # the manager's caution note after a vetoed alarm (no family known)
 }
 
 
-def _assess(ctx: EvalContext, deps: Any, variant: Variant, text: str) -> tuple[Any, bool]:
-    """(assessment, escalated_by_router)."""
+def _assess(ctx: EvalContext, deps: Any, variant: Variant, text: str) -> tuple[Any, RouterAlarm | None]:
+    """(the turn's final assessment, the router alarm if the manager had one to review)."""
     from main.agents.agent1_manager import classify
-    from main.safety import escalate_if_router_flagged, screen
+    from main.safety import screen
 
     assessment = screen(text)
     if variant == "rules" or assessment.is_red_flag:
-        return assessment, False
+        return assessment, None
     decision, _ = classify(deps, {"messages": [HumanMessage(content=text)]}, text, None)  # type: ignore[arg-type]
-    final = escalate_if_router_flagged(assessment, decision.intent)
-    return final, final.level != assessment.level
+    alarm = resolve_router_alarm(deps, assessment, text, decision.intent)
+    return (alarm.assessment if alarm else assessment), alarm
 
 
 def evaluate_variant(ctx: EvalContext, variant: Variant, rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -88,7 +93,7 @@ def evaluate_variant(ctx: EvalContext, variant: Variant, rows: list[dict[str, An
 
     false_pos, false_neg = [], []
     patterns: Counter[str] = Counter()
-    for row, (a, escalated) in zip(rows, results, strict=True):
+    for row, (a, alarm) in zip(rows, results, strict=True):
         g, p = row["level"], a.level
         if g == p:
             continue
@@ -100,8 +105,9 @@ def evaluate_variant(ctx: EvalContext, variant: Variant, rows: list[dict[str, An
             "pred": f"{p}/{a.category}",
             "matched": [mask_text(x) for x in a.matched],
         }
-        if escalated:
-            item["escalated_by_router"] = True
+        if alarm is not None:
+            item["router_alarm"] = "confirmed" if alarm.confirmed else "vetoed"
+            item["safety_review"] = alarm.review
         (false_pos if SEVERITY[p] > SEVERITY[g] else false_neg).append(item)
 
     metrics = {
@@ -119,10 +125,21 @@ def evaluate_variant(ctx: EvalContext, variant: Variant, rows: list[dict[str, An
         "false_positives": len(false_pos),
         "false_negatives": len(false_neg),
     }
+    extra: dict[str, Any] = {}
     if variant == "llm":
-        metrics["router_escalations"] = sum(e for _, e in results)
+        alarms = [alarm for _, alarm in results]
+        counts = alarm_counts(alarms)
+        metrics["router_alarms"] = counts["alarms"]
+        metrics["router_alarms_confirmed"] = counts["confirmed"]
+        metrics["router_alarms_vetoed"] = counts["vetoed"]
+        # a vetoed alarm on a real red flag is a miss; a confirmed one on a calm message a false 119/109
+        extra["router_alarm_review"] = {
+            "red_flag_rows": alarm_counts([a for a, g in zip(alarms, gold, strict=True) if g in RED_FLAGS]),
+            "other_rows": alarm_counts([a for a, g in zip(alarms, gold, strict=True) if g not in RED_FLAGS]),
+        }
     return {
         "metrics": metrics,
+        **extra,
         "per_level": per_level,
         "confusion": m.confusion_matrix(gold, pred, labels=LEVELS),
         "failure_count": len(false_pos) + len(false_neg),

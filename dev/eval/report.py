@@ -17,7 +17,7 @@ STAGE_TITLES = {
     "routing": "1. 라우팅 — 매니저의 RouteDecision",
     "slots": "2. 슬롯 추출 — harvest (그래프와 동일)",
     "recommendation": "3. 의료진 추천 — DoctorRecommender",
-    "safety": "4. 안전 선별 — screen() (+ LLM 라우터 승격)",
+    "safety": "4. 안전 선별 — screen() (+ LLM 라우터 경보 · 2차 검토)",
     "dialogs": "5. 다중 턴 대화 — ConversationService",
 }
 HEADLINE = {
@@ -110,6 +110,21 @@ def _examples(items: list[dict[str, Any]], keys: tuple[str, ...]) -> list[str]:
         return ["(없음)"]
     rows = [[_example_cell(item.get(k)) for k in keys] for item in items]
     return _table(list(keys), rows)
+
+
+def _alarm_review(vres: dict[str, Any]) -> list[str]:
+    """One line on the router alarms (the LLM router said emergency/crisis, the screener did not) and
+    what the manager's SafetyReview second opinion did with them."""
+    review = vres.get("router_alarm_review")
+    if not review:
+        return []
+    red, other = review["red_flag_rows"], review["other_rows"]
+    return [
+        f"라우터 경보(LLM 라우터만 응급·위기로 본 메시지) {red['alarms'] + other['alarms']}건 → 2차 검토: "
+        f"실제 위험 행 확인 {red['confirmed']} · 기각 {red['vetoed']}(놓침), "
+        f"그 외 행 확인 {other['confirmed']}(과잉 안내) · 기각 {other['vetoed']}",
+        "",
+    ]
 
 
 def _patterns(body: dict[str, Any], variant: str) -> str:
@@ -211,10 +226,13 @@ def _stage_section(name: str, body: dict[str, Any]) -> list[str]:
         if name == "routing":
             out += ["의도별 P/R/F1", ""] + _prf_table(vres["per_intent"], "intent") + [""]
             out += ["혼동 행렬(의도)", ""] + _confusion(vres["confusion"]) + [""]
+            if "pipeline_confusion" in vres:
+                out += ["응급(119)·위기(109) 파이프라인 — 어떤 안내가 나갔나", ""]
+                out += _confusion(vres["pipeline_confusion"]) + [""]
+            out += _alarm_review(vres)
             out += [f"주요 실패(흐름이 바뀌는 오류, 총 {vres['failure_count']}건)", ""]
-            out += _examples(vres["failures"], ("id", "text", "active_step", "gold", "pred", "effective")) + [
-                ""
-            ]
+            cols = ("id", "text", "active_step", "gold", "pred", "effective")
+            out += _examples(vres["failures"], cols + (("router_alarm",) if variant == "llm" else ())) + [""]
         elif name == "slots":
             per = {**vres["fields"], **{f"date.{k}": v for k, v in vres["date_fields"].items()}}
             out += ["필드별 P/R/F1", ""] + _prf_table(per, "field") + [""]
@@ -230,16 +248,12 @@ def _stage_section(name: str, body: dict[str, Any]) -> list[str]:
         elif name == "safety":
             out += ["등급별 P/R/F1", ""] + _prf_table(vres["per_level"], "level") + [""]
             out += ["혼동 행렬(등급)", ""] + _confusion(vres["confusion"]) + [""]
-            out += (
-                ["놓친 위험(정답보다 낮게 판정)", ""]
-                + _examples(vres["false_negatives"], ("id", "text", "gold", "pred"))
-                + [""]
+            out += _alarm_review(vres)
+            cols = ("id", "text", "gold", "pred") + (
+                ("router_alarm", "safety_review") if variant == "llm" else ()
             )
-            out += (
-                ["과잉 판정(정답보다 높게 판정)", ""]
-                + _examples(vres["false_positives"], ("id", "text", "gold", "pred"))
-                + [""]
-            )
+            out += ["놓친 위험(정답보다 낮게 판정)", ""] + _examples(vres["false_negatives"], cols) + [""]
+            out += ["과잉 판정(정답보다 높게 판정)", ""] + _examples(vres["false_positives"], cols) + [""]
         elif name == "dialogs":
             rows = [
                 [
