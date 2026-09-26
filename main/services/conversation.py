@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
 from main.config import Settings, get_settings
@@ -52,6 +52,13 @@ class ChatTurn:
             "error": self.error,
             "error_step": self.error_step,
             "timestamp": self.timestamp,
+            # v1 keys kept for old callers (their v1 internals no longer exist)
+            "routing_info": self.route or {},
+            "context": self.reservation,
+            "conversation_history": [],
+            "manager_result": {},
+            "reservation_result": {},
+            "rag_result": {},
         }
 
 
@@ -111,23 +118,22 @@ class ConversationService:
         try:
             pending = self.pending_interrupt(session_id)
             if pending:
-                # Record the question we asked and the answer, then continue the paused node.
-                payload: Any = Command(
-                    resume=text,
-                    update={"messages": [AIMessage(content=pending["message"]), HumanMessage(content=text)]},
-                )
+                # Continue the paused node; it records the question/answer pair itself, so the
+                # transcript is identical for CLI/API and LangGraph Studio.
+                payload: Any = Command(resume=text)
             else:
                 payload = {"messages": [HumanMessage(content=text)], "session_id": session_id}
             result = self.graph.invoke(payload, config)
         except Exception:
-            logger.exception("conversation turn failed (session=%s)", session_id)
+            # the session id is a bearer credential: never log it raw
+            logger.exception("conversation turn failed")
             return ChatTurn(
                 session_id, error_text(), kind="error", error="internal_error", error_step="graph"
             )
 
         if interrupts := result.get("__interrupt__"):
             value = interrupts[0].value
-            state = self.graph.get_state(config).values
+            state = self._live_values(session_id)
             return ChatTurn(
                 session_id,
                 value["message"],
@@ -147,16 +153,28 @@ class ConversationService:
             error_step=result.get("error_step"),
         )
 
+    def _live_values(self, session_id: str) -> dict[str, Any]:
+        """Current state, including a subgraph paused at interrupt() (its updates are not merged
+        into the parent until it finishes)."""
+        snapshot = self.graph.get_state(self._config(session_id), subgraphs=True)
+        for task in snapshot.tasks:
+            sub = getattr(task, "state", None)
+            if task.interrupts and sub is not None and getattr(sub, "values", None):
+                return {**snapshot.values, **sub.values}
+        return dict(snapshot.values)
+
     def history(self, session_id: str) -> list[dict[str, str]]:
-        values = self.graph.get_state(self._config(session_id)).values
+        values = self._live_values(session_id)
         out = []
         for m in values.get("messages") or []:
             role = "user" if isinstance(m, HumanMessage) else "assistant"
             out.append({"role": role, "content": str(m.content)})
+        if pending := self.pending_interrupt(session_id):
+            out.append({"role": "assistant", "content": str(pending.get("message", ""))})
         return out
 
     def snapshot(self, session_id: str) -> dict[str, Any]:
-        values = self.graph.get_state(self._config(session_id)).values
+        values = self._live_values(session_id)
         return {
             "session_id": session_id,
             "message_count": len(values.get("messages") or []),

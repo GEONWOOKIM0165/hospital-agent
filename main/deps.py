@@ -37,6 +37,11 @@ class Deps:
     def degraded(self) -> bool:
         return self.llm is None
 
+    @property
+    def demo(self) -> bool:
+        """Running on the fictional sample hospital: user-facing texts say so."""
+        return self.settings.resolved_data_backend == "memory"
+
 
 def build_deps(
     settings: Settings | None = None,
@@ -90,7 +95,7 @@ def build_deps(
         top_k=3,
         corpus_dir=settings.rag_data_dir,  # optional external doctor profiles (RAG_DATA_DIR)
     )
-    hospital_info = HospitalInfoService(hospital, llm=llm, search=search)  # type: ignore[arg-type]
+    hospital_info = HospitalInfoService(hospital, llm=llm, search=search, clock=clock)  # type: ignore[arg-type]
     if llm is None:
         logger.warning("OPENAI_API_KEY not set: running in rule-based degraded mode")
     return Deps(

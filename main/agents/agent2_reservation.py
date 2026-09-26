@@ -20,13 +20,14 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime, time, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from main.deps import Deps
-from main.langgraph_state import HospitalReservationState, ReservationData, new_reservation
+from main.langgraph_state import HospitalReservationState, ReservationData, new_reservation, turn_reset
 from main.nlu.dates import (
     TimeWindow,
     describe_preference,
@@ -36,6 +37,8 @@ from main.nlu.dates import (
 )
 from main.nlu.fallback_router import extract_symptom_phrases
 from main.nlu.normalizers import (
+    declined_doctor_names,
+    extract_doctor_name,
     extract_gender,
     extract_name,
     extract_phone,
@@ -51,7 +54,7 @@ from main.safety import screen
 from main.safety.messages import DISCLAIMER
 
 from .common import contained
-from .prompts import extraction_messages, step_reply_messages
+from .prompts import extraction_messages, prompt_safe, step_reply_messages
 from .safety_guard import urgent_reply
 
 logger = logging.getLogger(__name__)
@@ -67,7 +70,16 @@ OTHER_DOCTOR = re.compile(r"다른\s*(의사|선생님|의료진|교수|원장|�
 OTHER_TIME = re.compile(r"다른\s*(시간|날짜|날|요일|일정)|더\s*(늦은|이른|빠른)")
 # While confirming a *cancellation*, "취소해 주세요" means yes (it names the action being confirmed).
 CANCEL_VERB = re.compile(r"취소\s*(해|하|할|요|좀|부탁|시켜|진행)")
-NEGATED_CANCEL = re.compile(r"취소\s*(하지\s*마|안\s*해|안\s*할|말아|하지\s*않)|안\s*(할래|할게|해도)|아니")
+# Refusal markers anywhere in the answer: "취소하지 말아주세요", "안 할래요", "아니요", "잠깐만요".
+REFUSAL = re.compile(
+    r"(하지|하진|하지는)\s*(마|말)|말아|말고|안\s*(돼|되|할|해|하)|않|아니|아뇨|보류|잠깐|멈춰|기다려|다시\s*생각"
+)
+# "괜찮아요/됐어요" alone can mean "yes, fine" or "no, thanks": never act on it for a write.
+AMBIGUOUS_ANSWER = re.compile(r"^\s*(괜찮(아요|습니다|아)|됐(어요|습니다|어))\s*[.!~]*\s*$")
+# "네, 근데 3시로 바꿔 주세요": agreeing *and* asking for something else is not a confirmation.
+CHANGE_REQUEST = re.compile(r"바꿔|바꾸|변경|다른|대신|말고")
+CORRECTION = re.compile(r"말고|아니고|아니라|잘못 말|정정")
+RETRY_PREFIX = "확정 여부를 정확히 알아듣지 못했어요. '예' 또는 '아니오'로 답해 주세요.\n\n"
 NAME_SHAPE = re.compile(r"[가-힣]{2,5}|[A-Za-z][A-Za-z .'-]{1,40}")
 NOT_A_NAME = frozenset(
     {"예약", "확인", "취소", "변경", "재예약", "환자", "증상", "문의", "진료", "병원", "의사", "선생님"}
@@ -148,24 +160,28 @@ def _valid_name(name: str | None) -> bool:
     return bool(name) and bool(NAME_SHAPE.fullmatch(name.strip())) and name.strip() not in NOT_A_NAME
 
 
-DOCTOR_CUE = r"\s*(선생님|쌤|의사|교수|원장|전문의|센터장|에게|한테|께)"
-# "김도윤 선생님 말고 / 빼고 / 아닌 분 / 싫어요" declines that doctor.
-DECLINE_CUE = r"\s*(선생님|쌤|의사|교수|원장|전문의|센터장)?\s*(님)?\s*(은|는|이|가)?\s*(말고|빼고|아닌|아니고|싫|제외)"
-
-
 def mentioned_doctor(
     text: str, doctors: list[Doctor], llm_doctor: str | None, *, patient_name: str | None
 ) -> Doctor | None:
     """A doctor the user asks for by name. A bare name only counts with a doctor cue
-    ("김도윤 선생님", "김도윤 교수님께") so a patient who shares a doctor's name is not misread."""
+    ("김도윤 선생님", "김도윤 교수님께") so a patient who shares a doctor's name is not misread;
+    declined doctors ("김도윤 선생님 말고") never count."""
+    declined = set(declined_doctor_names(text))
+    asked = extract_doctor_name(text)
     for d in doctors:
-        if d.name in text and re.search(re.escape(d.name) + DECLINE_CUE, text):
+        if d.name in declined:
             continue
+        if asked and d.name == asked:
+            return d
         if llm_doctor and d.name == llm_doctor.strip() and d.name != patient_name:
             return d
-        if d.name in text and re.search(re.escape(d.name) + DOCTOR_CUE, text):
-            return d
     return None
+
+
+def unknown_doctor(text: str, doctors: list[Doctor]) -> str | None:
+    """A doctor asked for by name who does not work here ("김철수 선생님으로 해 주세요")."""
+    asked = extract_doctor_name(text)
+    return asked if asked and asked not in {d.name for d in doctors} else None
 
 
 def option_labels(res: ReservationData) -> list[str]:
@@ -222,6 +238,16 @@ def harvest(
         symptoms = list(slots.symptoms)
         date_text = slots.date_text
         llm_doctor = slots.preferred_doctor
+        # The model sometimes files the patient's own (short) name as a "preferred doctor"
+        # ("권율 010-…"): with no doctor cue in the text and no such doctor here, it is the patient.
+        if (
+            not name
+            and llm_doctor
+            and extract_doctor_name(text) is None
+            and _valid_name(llm_doctor)
+            and llm_doctor.strip() not in {d.name for d in deps.repository.find_doctors()}
+        ):
+            name, llm_doctor = llm_doctor.strip(), None
     else:
         symptoms = list(route.get("symptoms") or []) or extract_symptom_phrases(text)
 
@@ -233,11 +259,15 @@ def harvest(
 
     store_date_preference(res, text, deps.clock.today(), fallback_text=date_text)
 
-    merged = _dedupe([*(res.get("symptoms") or []), *symptoms])
+    previous = res.get("symptoms") or []
+    # "어깨 말고 손목이 저려요": a correction replaces the earlier complaint instead of adding to it.
+    merged = _dedupe(symptoms if (symptoms and CORRECTION.search(text)) else [*previous, *symptoms])
     if merged != (res.get("symptoms") or []):
-        res.update(symptoms=merged, recommendation=None, doctor_options=[], excluded_doc_ids=[])
-        if res.get("step") in ("choose_doctor", "choose_slot") and not res.get("preferred_doctor"):
-            res.update(selected_doctor=None, slot_options=[], selected_slot=None)
+        res["symptoms"] = merged
+        # Once a doctor is chosen, extra symptoms are context for the visit, not a reason to start
+        # over; before that, the recommendation (and what was shown) is recomputed.
+        if res.get("step") != "choose_slot":
+            res.update(recommendation=None, doctor_options=[], excluded_doc_ids=[])
     return res
 
 
@@ -281,12 +311,28 @@ def wants_to_stop(text: str) -> bool:
     return any(p in text for p in EXIT_PHRASES)
 
 
-def confirmation_polarity(answer: str, kind: str) -> str | None:
-    if kind == "confirm_cancel" and CANCEL_VERB.search(answer) and not NEGATED_CANCEL.search(answer):
-        return "yes"
-    if is_negative(answer):
+def confirmation_polarity(answer: str, kind: str, today=None) -> str | None:
+    """Rule-based reading of a yes/no answer: "yes", "no", "change" (booking only) or None (unclear).
+
+    Refusals are checked first so a cancel verb inside a refusal ("취소하지 말아주세요") can never
+    confirm a cancellation; an ambiguous "괜찮아요" is never enough for a write.
+    """
+    text = answer.strip()
+    if REFUSAL.search(text):
         return "no"
-    if is_affirmative(answer):
+    if AMBIGUOUS_ANSWER.match(text):
+        return None
+    if kind == "confirm_booking" and (
+        CHANGE_REQUEST.search(text)
+        or (today is not None and not parse_date_preference(text, today).is_empty)
+        or not parse_time_window(text).is_empty
+    ):
+        return "change"
+    if kind == "confirm_cancel" and CANCEL_VERB.search(text):
+        return "yes"
+    if is_negative(text):
+        return "no"
+    if is_affirmative(text):
         return "yes"
     return None
 
@@ -326,32 +372,49 @@ def read_step_reply(deps: Deps, res: ReservationData, text: str) -> StepReply:
     return make("unclear")
 
 
-def ask_confirmation(deps: Deps, kind: str, summary: str) -> tuple[str, Any]:
-    """Pause the graph until the user answers yes/no (human-in-the-loop). Asks at most twice."""
-    prompt = summary
-    for _ in range(2):
-        answer = str(interrupt({"type": kind, "message": prompt, "options": ["예", "아니오"]}))
-        assessment = screen(answer)
-        if assessment.level in ("emergency", "crisis"):
-            return "urgent", assessment
-        if polarity := confirmation_polarity(answer, kind):
-            return polarity, None
-        if deps.llm is not None:
-            try:
-                ans = deps.llm.invoke(
-                    StepReply,
-                    step_reply_messages(
-                        now=deps.clock.now(), step="confirm", options=["예", "아니오"], text=answer
-                    ),
-                )
-                if ans.action == "confirm_yes":
-                    return "yes", None
-                if ans.action in ("confirm_no", "cancel_flow"):
-                    return "no", None
-            except Exception:
-                logger.warning("confirmation LLM failed", exc_info=True)
-        prompt = "확정 여부를 정확히 알아듣지 못했어요. '예' 또는 '아니오'로 답해 주세요.\n\n" + summary
-    return "no", None
+class Confirmation(NamedTuple):
+    decision: str  # yes | no | change | unclear | urgent
+    answer: str
+    prompt: str
+    assessment: Any
+
+
+def ask_confirmation(deps: Deps, kind: str, summary: str, attempt: int) -> Confirmation:
+    """Pause the graph until the user answers (human-in-the-loop).
+
+    Exactly ONE ``interrupt()`` per node execution: on resume LangGraph re-runs the node from the
+    top, so any non-deterministic work (an LLM call) placed between two interrupts would be
+    repeated on the *old* answer and could flip the decision. A second attempt is therefore a
+    new superstep (the node routes to itself with ``confirm_attempts`` saved in state).
+    """
+    prompt = summary if attempt == 0 else RETRY_PREFIX + summary
+    answer = str(interrupt({"type": kind, "message": prompt, "options": ["예", "아니오"]}))
+    assessment = screen(answer)
+    if assessment.level in ("emergency", "crisis"):
+        return Confirmation("urgent", answer, prompt, assessment)
+    decision = confirmation_polarity(answer, kind, deps.clock.today())
+    if decision is None and deps.llm is not None and not AMBIGUOUS_ANSWER.match(answer):
+        try:
+            ans = deps.llm.invoke(
+                StepReply,
+                step_reply_messages(
+                    now=deps.clock.now(), step="confirm", options=["예", "아니오"], text=answer
+                ),
+            )
+            decision = {"confirm_yes": "yes", "confirm_no": "no", "cancel_flow": "no"}.get(ans.action)
+        except Exception:
+            logger.warning("confirmation LLM failed; asking again", exc_info=True)
+    return Confirmation(decision or "unclear", answer, prompt, assessment)
+
+
+def confirmation_turn(c: Confirmation) -> dict[str, Any]:
+    """Per-turn keys for a resumed turn (the entry node does not run on resume) + the Q&A record."""
+    return {
+        **turn_reset(),
+        "user_query": c.answer,
+        "safety": c.assessment.model_dump(mode="json"),
+        "messages": [AIMessage(content=c.prompt), HumanMessage(content=c.answer)],
+    }
 
 
 # --------------------------------------------------------------------------------------------
@@ -364,11 +427,13 @@ def build_reservation_subgraph(deps: Deps):
         found = repo.find_doctors(doc_ids=[doc_id])
         return found[0] if found else None
 
-    def urgent(res: dict[str, Any], assessment: Any) -> Command:
+    def urgent(res: dict[str, Any], assessment: Any, turn: dict[str, Any] | None = None) -> Command:
         res.update(step="idle", status="paused_for_safety", selected_slot=None)
         return Command(
             goto=END,
             update={
+                **(turn or {}),
+                "safety": assessment.model_dump(mode="json"),
                 "reservation": res,
                 "bot_response": urgent_reply(assessment.level, assessment, deps),
                 "response_kind": assessment.level,
@@ -385,9 +450,20 @@ def build_reservation_subgraph(deps: Deps):
         if step == "collect_info" and wants_to_stop(text):
             return Command(goto="abort", update={"reservation": res})
         route = {} if in_choice else (state.get("route") or {})
+        previous_pref = res.get("preferred_doctor")
         res = harvest(deps, res, text, route, use_llm=not in_choice)
+        notice = None
+        if missing := unknown_doctor(text, repo.find_doctors()):
+            notice = f"{missing} 의료진은 저희 병원에서 찾을 수 없어요."
+        extra = {"notice": notice} if notice else {}
         if not in_choice:
-            return Command(goto="collect_info", update={"reservation": res})
+            return Command(goto="collect_info", update={"reservation": res, **extra})
+        if step in ("choose_doctor", "choose_slot") and res.get("preferred_doctor") not in (
+            None,
+            previous_pref,
+        ):
+            res.update(selected_doctor=None, slot_options=[], selected_slot=None)  # "김도윤 선생님으로요"
+            return Command(goto="recommend", update={"reservation": res, **extra})
         if step == "choose_doctor" and not res.get("doctor_options"):
             return Command(goto="recommend", update={"reservation": res})  # symptoms changed
 
@@ -472,7 +548,7 @@ def build_reservation_subgraph(deps: Deps):
         else:
             rec = deps.recommender.recommend(
                 res.get("symptoms") or [],
-                text=state.get("user_query") or "",
+                text=prompt_safe(state.get("user_query") or ""),
                 preferred_doctor=preferred,
                 department=department,
                 exclude_doc_ids=excluded,
@@ -515,9 +591,7 @@ def build_reservation_subgraph(deps: Deps):
         else:
             depts = " / ".join(rec.get("departments") or [])
             symptoms = ", ".join(res.get("symptoms") or [])
-            intro = (
-                f"'{symptoms}' 증상에는 {depts} 진료를 권해 드려요. 원하시는 의료진의 번호를 선택해 주세요."
-            )
+            intro = f"말씀하신 증상({symptoms})에는 {depts} 진료를 권해 드려요. 원하시는 의료진의 번호를 선택해 주세요."
         text_out = fmt.format_doctor_options(options, intro=intro)
         if not excluded:
             text_out += "\n\n" + DISCLAIMER
@@ -548,7 +622,18 @@ def build_reservation_subgraph(deps: Deps):
         window = window_from_json(res.get("time_window"))
         use_pref = not pref.is_empty or (window is not None and not window.is_empty)
         matched = [s for s in slots if slot_matches(s.start, pref, window)] if use_pref else slots
-        shown = (matched or slots)[:MAX_SLOT_OPTIONS]
+        target = min(pref.dates) if pref.dates else pref.after
+        notice = None
+        if matched:
+            shown = matched[:MAX_SLOT_OPTIONS]
+        elif target:
+            # Nothing fits: offer the open times *closest to the requested date*, not simply the earliest.
+            closest = sorted(slots, key=lambda s: (abs((s.start.date() - target).days), s.start))
+            shown = sorted(closest[:MAX_SLOT_OPTIONS], key=lambda s: s.start)
+            if target >= (now + timedelta(days=horizon)).date():
+                notice = f"예약은 오늘부터 {horizon}일 안의 일정만 잡을 수 있어요."
+        else:
+            shown = slots[:MAX_SLOT_OPTIONS]
         options = [slot_option(s) for s in shown]
         res.update(
             slot_options=options, selected_slot=None, step="choose_slot", status="need_schedule_selection"
@@ -559,12 +644,16 @@ def build_reservation_subgraph(deps: Deps):
             preference=describe_preference(pref, window) if use_pref else None,
             preference_matched=bool(matched),
         )
-        return Command(goto=END, update=reply(res, text_out))
+        update = reply(res, text_out)
+        if notice:
+            update["notice"] = notice
+        return Command(goto=END, update=update)
 
     # ---------------------------------------------------------------------------------------
     @contained("reservation.confirm_booking", goto=END)
     def confirm_booking(state: HospitalReservationState) -> Command[Next]:
         res = dict(state["reservation"])
+        attempt = int(res.get("confirm_attempts") or 0)
         summary = fmt.format_booking_summary(
             patient_name=res["patient_name"],
             phone=res["phone"],
@@ -573,15 +662,25 @@ def build_reservation_subgraph(deps: Deps):
             symptoms=res.get("symptoms") or [],
             replacing=res.get("target_reservation") if res.get("action") == "change" else None,
         )
-        decision, assessment = ask_confirmation(deps, "confirm_booking", summary)
-        if decision == "urgent":
-            return urgent(res, assessment)
-        if decision == "yes":
-            return Command(goto="book", update={"reservation": res})
-        res.update(selected_slot=None, step="choose_slot", status="need_schedule_selection")
+        c = ask_confirmation(deps, "confirm_booking", summary, attempt)
+        turn = confirmation_turn(c)
+        res["confirm_attempts"] = 0
+        if c.decision == "urgent":
+            return urgent(res, c.assessment, turn)
+        if c.decision == "yes":
+            return Command(goto="book", update={**turn, "reservation": res})
+        if c.decision == "unclear" and attempt == 0:
+            res["confirm_attempts"] = 1  # ask once more, as a new superstep
+            return Command(goto="confirm_booking", update={**turn, "reservation": res})
+        res["selected_slot"] = None
+        if c.decision == "change":
+            store_date_preference(res, c.answer, deps.clock.today())
+            notice = "예약을 확정하지 않았어요. 말씀하신 조건으로 다시 찾아볼게요."
+            return Command(goto="offer_slots", update={**turn, "reservation": res, "notice": notice})
+        res.update(step="choose_slot", status="need_schedule_selection")
         text_out = "예약을 확정하지 않았어요. 다른 시간을 고르시거나 '다른 의사'라고 말씀해 주세요.\n\n"
         text_out += fmt.format_slot_options(res["selected_doctor"], res.get("slot_options") or [])
-        return Command(goto=END, update=reply(res, text_out))
+        return Command(goto=END, update={**turn, **reply(res, text_out)})
 
     # ---------------------------------------------------------------------------------------
     @contained("reservation.book", goto=END)
@@ -591,6 +690,18 @@ def build_reservation_subgraph(deps: Deps):
         patient = repo.find_patient(res["patient_name"], res["phone"]) or repo.create_patient(
             res["patient_name"], res["phone"], res.get("gender")
         )
+        target = res.get("target_reservation") if res.get("action") == "change" else None
+        start = datetime.fromisoformat(slot["start"])
+        clash = [
+            r
+            for r in repo.list_reservations(patient.patient_id, active_only=True)
+            if r.start == start and (not target or r.reservation_id != target["reservation_id"])
+        ]
+        if clash:
+            res["selected_slot"] = None
+            notice = f"{slot['label']}에는 이미 다른 예약이 있어요. 다른 시간을 골라 주세요."
+            return Command(goto="offer_slots", update={"reservation": res, "notice": notice})
+
         result = repo.book_slot(
             slot_id=slot["slot_id"], patient=patient, symptoms=res.get("symptoms") or [], now=deps.clock.now()
         )
@@ -601,23 +712,34 @@ def build_reservation_subgraph(deps: Deps):
                 return Command(goto="offer_slots", update={"reservation": res, "notice": notice})
             raise RepositoryError(f"booking failed: {result.reason}")
 
+        # The booking is written. From here on nothing may turn it into a generic error message.
         booking = reservation_option(result.reservation, doctor)
-        replaced = False
-        target = res.get("target_reservation")
-        if res.get("action") == "change" and target:
-            replaced = repo.cancel_reservation(target["reservation_id"], patient_id=patient.patient_id)
+        replaced, cancel_failed = False, False
+        if target:
+            try:
+                replaced = repo.cancel_reservation(target["reservation_id"], patient_id=patient.patient_id)
+            except Exception:
+                logger.exception("change: new booking written but cancelling the old one failed")
+            cancel_failed = not replaced
         res.update(
             last_booking=booking,
             step="done",
-            status="completed",
+            status="change_partial" if cancel_failed else "completed",
             doctor_options=[],
             slot_options=[],
             selected_slot=None,
-            target_reservation=None,
+            target_reservation=target if cancel_failed else None,
             reservation_options=[],
             excluded_doc_ids=[],
         )
-        text_out = fmt.format_booking_success(booking, hospital_name=deps.hospital.name, replaced=replaced)
+        text_out = fmt.format_booking_success(
+            booking, hospital_name=deps.hospital.name, replaced=replaced, demo=deps.demo
+        )
+        if cancel_failed:
+            text_out += (
+                f"\n\n⚠️ 다만 기존 예약({target['label']})을 취소하지 못해 두 예약이 모두 남아 있어요. "
+                "'예약 취소'라고 말씀해 주시면 기존 예약을 취소해 드릴게요."
+            )
         return Command(goto=END, update=reply(res, text_out))
 
     # ---------------------------------------------------------------------------------------
@@ -636,8 +758,10 @@ def build_reservation_subgraph(deps: Deps):
 
         now = deps.clock.now()
         if action == "rebook":
+            # "지난번 선생님": the latest visit that actually took place (not a cancelled or future one)
             history = repo.list_reservations(patient.patient_id, active_only=False)
-            doctor = doctor_by_id(history[0].doc_id) if history else None
+            visits = [r for r in history if r.status == "확정" and r.start <= now] or history
+            doctor = doctor_by_id(visits[0].doc_id) if visits else None
             if doctor is None or not doctor.available:
                 res.update(action="create")
                 notice = "이전 진료 의료진으로 예약할 수 없어서 새 예약으로 도와드릴게요."
@@ -681,15 +805,20 @@ def build_reservation_subgraph(deps: Deps):
     def confirm_cancel(state: HospitalReservationState) -> Command[Next]:
         res = dict(state["reservation"])
         target = res["target_reservation"]
-        decision, assessment = ask_confirmation(deps, "confirm_cancel", fmt.format_cancel_summary(target))
-        if decision == "urgent":
-            return urgent(res, assessment)
+        attempt = int(res.get("confirm_attempts") or 0)
+        c = ask_confirmation(deps, "confirm_cancel", fmt.format_cancel_summary(target), attempt)
+        turn = confirmation_turn(c)
+        res["confirm_attempts"] = 0
+        if c.decision == "urgent":
+            return urgent(res, c.assessment, turn)
+        if c.decision == "unclear" and attempt == 0:
+            res["confirm_attempts"] = 1
+            return Command(goto="confirm_cancel", update={**turn, "reservation": res})
         res.update(step="done", target_reservation=None, reservation_options=[])
-        if decision != "yes":
+        if c.decision != "yes":
             res["status"] = "cancel_declined"
-            return Command(
-                goto=END, update=reply(res, "예약을 취소하지 않았어요. 기존 예약은 그대로 유지돼요.")
-            )
+            text_out = "예약을 취소하지 않았어요. 기존 예약은 그대로 유지돼요."
+            return Command(goto=END, update={**turn, **reply(res, text_out)})
         patient = repo.find_patient(res["patient_name"], res["phone"])
         ok = bool(patient) and repo.cancel_reservation(
             target["reservation_id"], patient_id=patient.patient_id
@@ -700,7 +829,7 @@ def build_reservation_subgraph(deps: Deps):
             if ok
             else "예약을 취소하지 못했어요. 잠시 후 다시 시도해 주세요."
         )
-        return Command(goto=END, update=reply(res, text_out))
+        return Command(goto=END, update={**turn, **reply(res, text_out)})
 
     # ---------------------------------------------------------------------------------------
     def abort(state: HospitalReservationState) -> dict:
@@ -724,14 +853,16 @@ def build_reservation_subgraph(deps: Deps):
     g.add_node("collect_info", collect_info, destinations=("recommend", "lookup_reservations", END))
     g.add_node("recommend", recommend, destinations=("offer_slots", END))
     g.add_node("offer_slots", offer_slots, destinations=("recommend", END))
-    g.add_node("confirm_booking", confirm_booking, destinations=("book", END))
+    g.add_node(
+        "confirm_booking", confirm_booking, destinations=("book", "confirm_booking", "offer_slots", END)
+    )
     g.add_node("book", book, destinations=("offer_slots", END))
     g.add_node(
         "lookup_reservations",
         lookup_reservations,
         destinations=("collect_info", "offer_slots", "confirm_cancel", END),
     )
-    g.add_node("confirm_cancel", confirm_cancel, destinations=(END,))
+    g.add_node("confirm_cancel", confirm_cancel, destinations=("confirm_cancel", END))
     g.add_node("abort", abort)
     g.add_edge(START, "interpret")
     g.add_edge("abort", END)

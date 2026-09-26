@@ -55,6 +55,7 @@ class ReservationData(TypedDict, total=False):
     reservation_options: list[dict[str, Any]]
     target_reservation: dict[str, Any] | None
     last_booking: dict[str, Any] | None
+    confirm_attempts: int  # 0 or 1: a second yes/no ask is its own superstep
 
 
 class HospitalReservationState(TypedDict, total=False):
@@ -111,7 +112,7 @@ def turn_reset() -> dict[str, Any]:
     }
 
 
-def create_initial_state(user_query: str, session_id: str = "default") -> HospitalReservationState:
+def create_initial_state(user_query: str = "", session_id: str = "default") -> HospitalReservationState:
     """Input for one user turn (kept for v1 compatibility)."""
     return HospitalReservationState(
         messages=[HumanMessage(content=user_query)], session_id=session_id, user_query=user_query

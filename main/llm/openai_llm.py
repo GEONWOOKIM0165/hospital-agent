@@ -34,7 +34,8 @@ class OpenAIStructuredLLM:
 
     def _params(self, model: str) -> dict[str, Any]:
         if is_reasoning_model(model):
-            return {"reasoning_effort": "minimal"}
+            # "minimal" exists only for the gpt-5 family; o-series models accept low/medium/high.
+            return {"reasoning_effort": "minimal" if model.startswith("gpt-5") else "low"}
         return {"temperature": self._settings.llm_temperature}
 
     def describe(self, role: Role = "chat") -> dict[str, Any]:

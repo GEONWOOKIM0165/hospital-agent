@@ -13,6 +13,7 @@ from main.nlu.fallback_router import extract_symptom_phrases
 from main.presentation.formatters import format_recommendation
 
 from .common import contained
+from .prompts import prompt_safe
 
 
 def make_rag_agent(deps: Deps):
@@ -21,7 +22,8 @@ def make_rag_agent(deps: Deps):
         text = state.get("user_query") or ""
         route = state.get("route") or {}
         symptoms = list(route.get("symptoms") or []) or extract_symptom_phrases(text) or [text]
-        rec = deps.recommender.recommend(symptoms, text=text).model_dump(mode="json")
+        # prompt_safe: the text may reach the embeddings endpoint; phone numbers never leave the app
+        rec = deps.recommender.recommend(symptoms, text=prompt_safe(text)).model_dump(mode="json")
         return {
             "recommendation": rec,
             "bot_response": format_recommendation(rec),

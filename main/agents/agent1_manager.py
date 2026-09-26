@@ -8,11 +8,13 @@ always answers. The manager never talks to the database and never books anything
 from __future__ import annotations
 
 import logging
+import re
 from typing import Literal
 
 from langgraph.types import Command
 
 from main.deps import Deps
+from main.infra.privacy import redact_names
 from main.langgraph_state import ACTIVE_STEPS, HospitalReservationState, new_reservation
 from main.nlu.fallback_router import looks_like_step_answer, route_without_llm
 from main.nlu.schemas import RouteDecision, SafetyReview
@@ -21,12 +23,13 @@ from main.safety.red_flags import SafetyAssessment
 
 from .agent2_reservation import OTHER_DOCTOR, OTHER_TIME, wants_to_stop
 from .common import TRANSIENT_ERRORS, contained
-from .prompts import router_messages, safety_review_messages
+from .prompts import prompt_safe, router_messages, safety_review_messages
 from .safety_guard import pause_reservation, urgent_reply
 
 logger = logging.getLogger(__name__)
 
 Target = Literal["reservation_agent", "rag_agent", "hospital_info", "response_generation"]
+NUMBERED_CHOICE = re.compile(r"(?<!\d)\d{1,2}\s*번|^\s*\d{1,2}\s*$")
 IDENTITY_KEYS = ("patient_name", "phone", "gender")
 
 
@@ -59,11 +62,21 @@ def answers_current_step(text: str, step: str | None) -> bool:
         return False
     if wants_to_stop(text) or looks_like_step_answer(text):
         return True
-    return step in ("choose_doctor", "choose_slot") and bool(OTHER_DOCTOR.search(text) or OTHER_TIME.search(text))
+    return step in ("choose_doctor", "choose_slot") and bool(
+        OTHER_DOCTOR.search(text) or OTHER_TIME.search(text)
+    )
 
 
 def choose_target(decision: RouteDecision, step: str | None, text: str = "") -> Target:
-    if step and (decision.continues_current_step or decision.intent == "reservation" or answers_current_step(text, step)):
+    if step and decision.intent == "hospital_info" and not NUMBERED_CHOICE.search(text):
+        return "hospital_info"  # "토요일에도 진료하나요?" mid-booking: answer it, keep the booking open
+    if step and decision.intent == "symptom_doctor":
+        return "reservation_agent"  # new symptoms mid-booking update *this* booking's recommendation
+    if step and (
+        decision.continues_current_step
+        or decision.intent == "reservation"
+        or answers_current_step(text, step)
+    ):
         return "reservation_agent"
     if step == "collect_info" and decision.intent == "symptom_doctor":
         return "reservation_agent"  # the user is answering "어떤 증상으로 방문하시나요?"
@@ -129,15 +142,22 @@ def make_manager(deps: Deps):
                 update["safety"] = assessment.model_dump(mode="json")
                 update.update(pause_reservation(state))
                 update.update(
-                    bot_response=urgent_reply(assessment.level, assessment, deps), response_kind=assessment.level
+                    bot_response=urgent_reply(assessment.level, assessment, deps),
+                    response_kind=assessment.level,
                 )
                 return Command(goto="response_generation", update=update)
             if level == "caution" and current.level == "none":
-                update["safety"] = SafetyAssessment(level="caution", category="router_review").model_dump(mode="json")
+                update["safety"] = SafetyAssessment(level="caution", category="router_review").model_dump(
+                    mode="json"
+                )
             # Not an emergency after all: route the message by the deterministic router instead.
             action = res.get("action") if step else None
             decision = route_without_llm(text, active_step=step, active_action=action)
-            update["route"] = {**decision.model_dump(mode="json"), "source": "llm-review+rules", "safety_review": level}
+            update["route"] = {
+                **decision.model_dump(mode="json"),
+                "source": "llm-review+rules",
+                "safety_review": level,
+            }
 
         target = choose_target(decision, step, text)
         if target == "reservation_agent":
@@ -153,7 +173,11 @@ def make_hospital_info(deps: Deps):
     @contained("hospital_info", reraise_transient=True)
     def hospital_info(state: HospitalReservationState) -> dict:
         route = state.get("route") or {}
-        answer = deps.hospital_info.answer(state.get("user_query") or "", route.get("info_topic"))
+        name = (state.get("reservation") or {}).get("patient_name")
+        with redact_names(*([name] if name else [])):  # web search never sees the patient's name
+            answer = deps.hospital_info.answer(
+                prompt_safe(state.get("user_query") or ""), route.get("info_topic")
+            )
         text = answer.text
         if (state.get("reservation") or {}).get("step") in ACTIVE_STEPS:
             text += "\n\n진행 중이던 예약은 그대로 있어요. 이어서 하시려면 앞의 질문에 답해 주세요."

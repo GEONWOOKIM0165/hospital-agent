@@ -105,15 +105,21 @@ def format_cancel_summary(reservation: dict[str, Any]) -> str:
     )
 
 
-def format_booking_success(booking: dict[str, Any], *, hospital_name: str, replaced: bool = False) -> str:
+DEMO_NOTE = "※ 데모 모드: 의료진과 진료 일정은 가상의 샘플 데이터이며, 실제 병원 예약이 아니에요."
+
+
+def format_booking_success(
+    booking: dict[str, Any], *, hospital_name: str, replaced: bool = False, demo: bool = False
+) -> str:
     verb = "변경" if replaced else "예약"
-    return (
+    text = (
         f"✅ {verb}이 완료되었어요!\n"
         f"• 예약번호: {booking['reservation_id']}\n"
         f"• 의료진: {booking['doctor_name']} ({booking['department']})\n"
         f"• 일시: {booking['label']}\n\n"
         f"{hospital_name}에서 뵐게요. 예약 확인·취소도 이 채팅에서 하실 수 있어요."
     )
+    return f"{text}\n{DEMO_NOTE}" if demo else text
 
 
 def format_reservations(reservations: Sequence[dict[str, Any]], *, patient_name: str) -> str:
@@ -146,7 +152,7 @@ def format_recommendation(rec: dict[str, Any], *, invite_booking: bool = True) -
             "말씀하신 증상에 맞는 의료진을 찾지 못했어요. 증상을 조금 더 자세히 알려주시겠어요?\n\n"
             + DISCLAIMER
         )
-    head = f"'{', '.join(symptoms)}' 증상은 " if symptoms else ""
+    head = f"말씀하신 증상({', '.join(symptoms)})에는 " if symptoms else ""
     lines = [f"{head}{' / '.join(depts)} 진료를 권해 드려요.", "", "추천 의료진:"]
     lines += [_doctor_line(i, d) for i, d in enumerate(doctors, 1)]
     if invite_booking:
@@ -155,12 +161,17 @@ def format_recommendation(rec: dict[str, Any], *, invite_booking: bool = True) -
     return "\n".join(lines)
 
 
-def greeting_text(hospital_name: str) -> str:
-    return (
+def greeting_text(hospital_name: str, *, demo: bool = False) -> str:
+    text = (
         f"안녕하세요, {hospital_name} AI 예약 도우미예요. 😊\n"
         "• 진료 예약·확인·변경·취소\n• 증상에 맞는 진료과·의료진 안내\n• 휴진일 등 병원 정보\n"
         "무엇을 도와드릴까요?"
     )
+    return f"{text}\n\n{DEMO_NOTE}" if demo else text
+
+
+def closing_text(hospital_name: str) -> str:
+    return f"천만에요. {hospital_name} AI 예약 도우미였어요. 필요하시면 언제든 다시 말씀해 주세요."
 
 
 def general_text(hospital_name: str) -> str:

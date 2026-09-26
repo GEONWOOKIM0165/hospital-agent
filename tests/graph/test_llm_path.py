@@ -106,7 +106,9 @@ def test_booking_right_after_a_recommendation_reuses_it(make_service):
     # The router sees history and may repeat the earlier symptoms for "그럼 예약할게요";
     # the flow must still carry the recommendation over instead of asking for symptoms again.
     llm = ScriptedStructuredLLM()
-    llm.on(RouteDecision, route(intent="symptom_doctor", action="none", symptoms=["무릎 통증"]), when="어느 과")
+    llm.on(
+        RouteDecision, route(intent="symptom_doctor", action="none", symptoms=["무릎 통증"]), when="어느 과"
+    )
     llm.on(RouteDecision, route(symptoms=["무릎 통증"]), when="그럼 예약")
     llm.on(PatientSlots, slots(), when="그럼 예약")
     llm.on(RouteDecision, route(cont=True), when="010")

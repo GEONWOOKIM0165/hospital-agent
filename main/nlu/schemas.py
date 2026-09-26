@@ -13,7 +13,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Intent = Literal["reservation", "symptom_doctor", "hospital_info", "greeting", "general", "emergency", "crisis"]
+Intent = Literal[
+    "reservation", "symptom_doctor", "hospital_info", "greeting", "general", "emergency", "crisis"
+]
 ReservationAction = Literal["create", "check", "cancel", "change", "rebook", "none"]
 InfoTopic = Literal["hours", "closed_days", "location", "contact", "other"]
 TimeBand = Literal["morning", "afternoon", "evening", "any"]
@@ -44,7 +46,9 @@ class RouteDecision(BaseModel):
 class PatientSlots(BaseModel):
     """Booking details found in one user message. Null when not stated in *this* message."""
 
-    name: str | None = Field(description="Patient's personal name only (e.g. '홍길동'); never words like 예약/확인.")
+    name: str | None = Field(
+        description="Patient's personal name only (e.g. '홍길동'); never words like 예약/확인."
+    )
     phone: str | None = Field(description="Mobile phone number as written.")
     gender: Literal["남", "여"] | None
     symptoms: list[str] = Field(description="Symptom phrases; empty if none.")
@@ -106,6 +110,7 @@ class DatePreference(BaseModel):
 
     @property
     def is_empty(self) -> bool:
-        return not (
-            self.dates or self.after or self.before or self.weekdays or self.exact_time
-        ) and self.time_band == "any"
+        return (
+            not (self.dates or self.after or self.before or self.weekdays or self.exact_time)
+            and self.time_band == "any"
+        )

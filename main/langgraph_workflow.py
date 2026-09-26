@@ -13,6 +13,7 @@ session id); human-in-the-loop confirmation uses ``interrupt()`` and ``Command(r
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,7 @@ from main.agents.agent3_rag import make_rag_agent
 from main.agents.common import TRANSIENT_RETRY
 from main.agents.response import make_response_generation
 from main.agents.safety_guard import make_safety_guard
-from main.config import Settings
+from main.config import REPO_ROOT, Settings
 from main.deps import Deps, build_deps
 from main.langgraph_state import HospitalReservationState, create_initial_state  # noqa: F401 (re-export)
 
@@ -59,6 +60,8 @@ def make_checkpointer(settings: Settings) -> BaseCheckpointSaver:
         from langgraph.checkpoint.sqlite import SqliteSaver
 
         path = Path(settings.checkpointer.removeprefix("sqlite:"))
+        if not path.is_absolute():
+            path = REPO_ROOT / path  # independent of the process working directory
         path.parent.mkdir(parents=True, exist_ok=True)
         return SqliteSaver(sqlite3.connect(path, check_same_thread=False))
     return InMemorySaver()
@@ -86,21 +89,34 @@ def get_conversation_service():
     return _service
 
 
-def run_hospital_reservation(user_query: str, session_id: str = "default") -> dict[str, Any]:
-    return get_conversation_service().send(session_id, user_query).to_legacy_dict()
+def _session(session_id: str | None) -> str:
+    """No id = a private, throw-away conversation (v1 calls were stateless). Never share a default
+    thread between callers: it would carry one caller's verified identity into another's turn."""
+    return session_id or uuid.uuid4().hex
+
+
+def run_hospital_reservation(user_query: str, session_id: str | None = None) -> dict[str, Any]:
+    """One turn. Pass the same ``session_id`` on every call to keep the conversation's memory."""
+    sid = _session(session_id)
+    return get_conversation_service().send(sid, user_query).to_legacy_dict()
 
 
 def run_hospital_reservation_with_session_data(
-    user_query: str, session_id: str = "default", session_data: dict[str, Any] | None = None
+    user_query: str, session_id: str | None = None, session_data: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """``session_data`` is ignored: conversation memory now lives in the graph checkpointer."""
     return run_hospital_reservation(user_query, session_id)
 
 
 def run_continuous_reservation_flow(
-    user_queries: Iterable[str], session_id: str = "continuous"
-) -> list[dict[str, Any]]:
-    return [run_hospital_reservation(q, session_id) for q in user_queries]
+    user_queries: Iterable[str], session_id: str | None = None
+) -> dict[str, Any]:
+    """Run several turns in one conversation; returns the last turn (v1 shape) plus every turn."""
+    sid = _session(session_id)
+    turns = [run_hospital_reservation(q, sid) for q in user_queries]
+    last = dict(turns[-1]) if turns else {"success": True, "response": "", "session_id": sid}
+    last["turns"] = turns
+    return last
 
 
 __all__ = [
