@@ -1,433 +1,425 @@
+"""RAG doctor agent as a LangGraph graph (compiled once per agent).
+
+    START → analyze → retrieve ─┬─(candidates and an LLM)→ select_llm ──┐
+                                └─(otherwise)────────────→ select_rules ┴→ validate ─┬─ ok ─────→ finalize → END
+                                                                                     └─ repair → repair_with_rules → finalize
+
+v1 fixes: ``validate`` never raises (it records ``valid`` and the router sends invalid drafts to
+``repair_with_rules``, which was unreachable before); the LLM is skipped when nothing eligible
+was retrieved; ``logs``/``errors`` use list reducers instead of in-place mutation; every
+suggestion is a retrieved, available, distinct roster doctor; ``method``/``fallback_reason``/
+``errors`` are surfaced in the output. No patient identifiers are sent to the LLM.
+"""
 
 from __future__ import annotations
-import os, json, re
-from typing import Dict, Any, List, Optional
-from dotenv import load_dotenv
-load_dotenv()
 
-from .retriever import get_shared_retriever
-from .rules import AdminRules
-from .llm import LLMClient
-from .augmentation import expand_symptoms
-from .output_enforcer import enforce_output, OutputSchema
-from .utils import normalize_text
+import logging
+import operator
+import os
+import threading
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Annotated, Any, Literal, TypedDict, cast
 
-# Try LangGraph; else fallback
-try:
-    from langgraph.graph import StateGraph, END
-    HAS_LANGGRAPH = True
-except Exception:
-    HAS_LANGGRAPH = False
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field
 
-def _clean_label(val: str, prefer_korean: bool = True) -> str:
-    if not val:
-        return val
-    parts = re.split(r"[\|/]+", val)
-    parts = [p.strip() for p in parts if p.strip()]
-    if not parts:
-        return val.strip()
-    if prefer_korean:
-        ko = [p for p in parts if re.search(r"[가-힣]", p)]
-        if ko:
-            return ko[0]
-    parts_sorted = sorted(parts, key=lambda x: (-len(re.findall(r"[가-힣A-Za-z]", x)), -len(x)))
-    return parts_sorted[0] if parts_sorted else parts[0]
+from .embeddings import EmbedderLike
+from .embeddings_openai import default_embedder_from_env
+from .llm import DoctorSelection, StructuredLLMLike, build_selection_messages, default_llm_from_env
+from .output_enforcer import OutputSchema, Suggestion
+from .records import (
+    DoctorRecord,
+    coerce_records,
+    default_index_dir,
+    find_sample_doctors_file,
+    load_records,
+    load_records_dir,
+)
+from .retriever import DoctorIndex, Hit, load_index
+from .rules import DEFAULT_RULES_PATH, TOP_K_RANGE, RulesConfig, env_top_k, load_rules
+from .selection import (
+    Analyzed,
+    DoctorPick,
+    RecommendationQuery,
+    analyze,
+    build_picks,
+    eligible_hits,
+    ground_selection,
+    rank_by_rules,
+    result_departments,
+    selection_payload,
+    with_preferred,
+)
+from .utils import uniq
 
-def _extract_preferred_doctors_from_other_info(other_info: List[str]) -> List[str]:
-    """other_info에서 희망 의사명을 추출합니다."""
-    if not other_info:
-        return []
-    
-    preferred_doctors = []
-    
-    # 의사명 추출 패턴들
-    patterns = [
-        r'([가-힣]{2,4})\s*(?:원장|교수|전문의|의사)(?:님)?(?:께|에게|한테)?\s*(?:진료|치료|상담|예약|만나|보고\s*싶|받고\s*싶)',
-        r'([가-힣]{2,4})\s*(?:원장|교수|전문의|의사)(?:님)?(?:과|와|랑)?\s*(?:진료|치료|상담|예약)',
-        r'([가-힣]{2,4})\s*(?:원장|교수|전문의|의사)(?:님)?(?:을|를)?\s*(?:찾|원해|희망)',
-        r'([가-힣]{2,4})\s*(?:원장|교수|전문의|의사)(?:님)?(?:이|가)?\s*(?:좋|괜찮)',
-    ]
-    
-    for info_text in other_info:
-        if not isinstance(info_text, str):
-            continue
-            
-        for pattern in patterns:
-            matches = re.findall(pattern, info_text, re.IGNORECASE)
-            for match in matches:
-                doctor_name = match.strip()
-                if doctor_name and len(doctor_name) >= 2:
-                    preferred_doctors.append(doctor_name)
-    
-    # 중복 제거하면서 순서 유지
-    return list(dict.fromkeys(preferred_doctors))
+logger = logging.getLogger(__name__)
 
-def _select_with_rules(query: Dict[str, Any], retrieved: List[Dict[str, Any]], rules: AdminRules) -> Dict[str, Any]:
-    syms = query.get("symptoms", [])
-    syms_norm = [s.strip() for s in syms if s and isinstance(s, str)]
-    aug_syms = expand_symptoms(syms_norm)
-    weights = rules.get_weights()
-    top_k = int(os.getenv("TOP_K", str(rules.get_top_k())))
-    
-    # other_info에서 희망 의사 추출
-    other_info = query.get("other_info", [])
-    preferred_doctors = _extract_preferred_doctors_from_other_info(other_info)
-    has_single_preferred_doctor = len(preferred_doctors) == 1
+Method = Literal["llm", "rules"]
 
-    candidates = []
-    for h in retrieved:
-        meta = h.get("meta", {})
-        name = meta.get("doctor_name") or meta.get("의료진명") or ""
-        dept = meta.get("dept") or meta.get("진료과") or ""
-        title = meta.get("title") or meta.get("직함") or ""
-        doc_id = meta.get("doctor_id") or meta.get("DocID") or meta.get("DocID_응급실포함") or ""
-        text = h.get("text", "")
-        if name and dept:
-            score = 0.0
-            if any(d in text for d in [dept]):
-                score += weights.get("dept_exact", 1.2)
-            else:
-                score += weights.get("dept_close", 1.0)
-            if any(sym.lower() in text.lower() for sym in aug_syms):
-                score += weights.get("symptom_match", 1.0)
-            score += rules.title_priority_score(title) * weights.get("title_weight", 0.2)
-            candidates.append({
-                "doctor_name": name, "dept": dept, "title": title, "score": score,
-                "evidence_id": h.get("id"), "evidence_text": text,
-                "matched_symptoms": [s for s in aug_syms if s.lower() in text.lower()][:5],
-                "doctor_id": doc_id
-            })
 
-    if not candidates:
-        fbmap = rules.get_fallback_depts_map()
-        dept_score = {}
-        for s in aug_syms:
-            for key, depts in fbmap.items():
-                if key in s:
-                    for d in depts:
-                        dept_score[d] = dept_score.get(d, 0) + 1
-        sel_dept = sorted(dept_score.items(), key=lambda x: -x[1])[0][0] if dept_score else ""
-        candidates.append({"doctor_name": "", "dept": sel_dept, "title": "", "score": 0.1, "evidence_id": "", "evidence_text": "", "matched_symptoms": aug_syms[:3]})
+class AgentState(TypedDict, total=False):
+    query: RecommendationQuery
+    analyzed: Analyzed
+    hits: list[Hit]
+    candidate_ids: list[int]  # eligible doctors in rule order
+    selection: DoctorSelection | None
+    draft_ids: list[int]
+    llm_reasons: dict[int, str]
+    llm_matched: dict[int, list[str]]
+    method: Method
+    fallback_reason: str | None
+    valid: bool
+    picks: list[DoctorPick]
+    logs: Annotated[list[str], operator.add]
+    errors: Annotated[list[str], operator.add]
 
-    candidates.sort(key=lambda x: -x["score"])
-    top_k = max(1, top_k)
-    
-    # 희망 의사가 1명인 경우 특별 처리
-    if has_single_preferred_doctor:
-        preferred_doctor = preferred_doctors[0]
-        
-        # 1. 먼저 증상 관련 후보군을 필터링 (점수 기준)
-        symptom_related_candidates = [c for c in candidates if c["score"] > 0.5 or c["matched_symptoms"]]
-        
-        # 2. 증상 관련 후보군에서 희망 의사를 찾기
-        preferred_candidate = None
-        for c in symptom_related_candidates:
-            if preferred_doctor in c["doctor_name"]:
-                preferred_candidate = c
-                break
-        
-        # 3. 희망 의사가 증상 관련 후보군에 있으면 우선 선택
-        if preferred_candidate:
-            selected = [preferred_candidate]
-            seen_doctors = {preferred_candidate["doctor_name"]}
-            
-            # 나머지 슬롯은 기존 로직으로 채움
-            for c in candidates:
-                doctor_name = c["doctor_name"]
-                if doctor_name not in seen_doctors and len(selected) < top_k:
-                    selected.append(c)
-                    seen_doctors.add(doctor_name)
+
+class AgentResult(BaseModel):
+    picks: list[DoctorPick] = Field(default_factory=list)
+    departments: list[str] = Field(default_factory=list)
+    symptoms: list[str] = Field(default_factory=list)
+    symptom_labels: list[str] = Field(default_factory=list)
+    method: Method = "rules"
+    fallback_reason: str | None = None
+    evidence: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+    logs: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class RAGDoctorAgent:
+    def __init__(
+        self,
+        index: DoctorIndex,
+        *,
+        rules: RulesConfig | None = None,
+        llm: StructuredLLMLike | None = None,
+        top_k: int | None = None,
+    ) -> None:
+        self.index = index
+        self.rules = rules if rules is not None else load_rules()
+        self.llm = llm
+        self.top_k = _clamp_top_k(top_k if top_k is not None else env_top_k(self.rules.top_k))
+        self._lexicon = self.rules.lexicon()
+        self._app = self._build_graph().compile()
+
+    @classmethod
+    def from_records(
+        cls,
+        records: Sequence[Any],
+        *,
+        rules: RulesConfig | None = None,
+        llm: StructuredLLMLike | None = None,
+        embedder: EmbedderLike | None = None,
+        top_k: int | None = None,
+        index_dir: Path | None = None,
+    ) -> RAGDoctorAgent:
+        rules = rules if rules is not None else load_rules()
+        coerced = coerce_records(records)
+        ngram = rules.retrieval.ngram
+        if index_dir is not None and (index_dir / "index_meta.json").is_file():
+            index = load_index(index_dir, records=coerced, embedder=embedder, ngram=ngram)
         else:
-            # 4. 희망 의사가 증상 관련 후보군에 없으면 강제 매핑
-            # 전체 후보군에서 희망 의사를 찾기
-            forced_candidate = None
-            for c in candidates:
-                if preferred_doctor in c["doctor_name"]:
-                    forced_candidate = c
-                    forced_candidate = forced_candidate.copy()  # 복사본 생성
-                    forced_candidate["forced_mapping"] = True  # 강제 매핑 표시
-                    break
-            
-            if forced_candidate:
-                selected = [forced_candidate]
-                seen_doctors = {forced_candidate["doctor_name"]}
-                
-                # 나머지 슬롯은 기존 로직으로 채움
-                for c in candidates:
-                    doctor_name = c["doctor_name"]
-                    if doctor_name not in seen_doctors and len(selected) < top_k:
-                        selected.append(c)
-                        seen_doctors.add(doctor_name)
-            else:
-                # 희망 의사를 전혀 찾을 수 없는 경우 기존 로직 사용
-                selected = []
-                seen_doctors = set()
-                for c in candidates:
-                    doctor_name = c["doctor_name"]
-                    if doctor_name not in seen_doctors:
-                        selected.append(c)
-                        seen_doctors.add(doctor_name)
-                        if len(selected) >= top_k:
-                            break
-    else:
-        # 희망 의사가 없거나 2명 이상인 경우 기존 로직 사용
-        selected = []
-        seen_doctors = set()
-        
-        for c in candidates:
-            doctor_name = c["doctor_name"]
-            if doctor_name not in seen_doctors:
-                selected.append(c)
-                seen_doctors.add(doctor_name)
-                if len(selected) >= top_k:
-                    break
-    
-    # 서로 다른 의료진이 부족한 경우, 나머지는 NULL로 채움
-    while len(selected) < top_k:
-        selected.append({
-            "doctor_name": None, "dept": None, "title": None, "score": 0.0,
-            "evidence_id": None, "evidence_text": "", "matched_symptoms": []
-        })
+            index = DoctorIndex(coerced, embedder=embedder, ngram=ngram)
+        return cls(index, rules=rules, llm=llm, top_k=top_k)
 
-    # 첫 번째 유효 의료진을 primary로 선택(Null 제안은 건너뛴다)
-    primary_valid = next((c for c in selected if c.get("doctor_name") not in (None, "")), None)
-    if primary_valid is None:
-        # 진료과는 후보/룰 기반 추정값을 그대로 사용(편향 기본값 제거)
-        dept_guess = _clean_label((selected[0].get("dept") if selected else "") or "", prefer_korean=True)
-        primary = {"dept": dept_guess or "", "doctor_name": ""}
-    else:
-        primary = primary_valid
-    dept_final = _clean_label(primary.get("dept", ""), prefer_korean=True) if primary.get("dept") else ""
-    doctor_final = _clean_label(primary.get("doctor_name", "") or "", prefer_korean=True)
+    # --- public API ----------------------------------------------------------------------------
+    def run(self, query: RecommendationQuery) -> AgentResult:
+        initial: Any = {"query": query, "logs": [], "errors": []}
+        state = cast(AgentState, self._app.invoke(initial))
+        picks = state.get("picks", [])
+        analyzed = state["analyzed"]
+        notes = list(analyzed.notes)
+        if not picks and query.department and query.department in self.index.departments:
+            # e.g. "다른 의사" after every available doctor of the department was already shown
+            notes.append(f"{query.department}에는 지금 더 안내해 드릴 수 있는 의료진이 없어요.")
+        return AgentResult(
+            picks=picks,
+            departments=result_departments(picks, analyzed, query),
+            symptoms=list(query.symptoms) or analyzed.analysis.labels,
+            symptom_labels=analyzed.analysis.labels,
+            method=state.get("method", "rules"),
+            fallback_reason=state.get("fallback_reason"),
+            evidence=[*(p.evidence_id for p in picks), *(f"rule:{label}" for label in analyzed.analysis.labels)],
+            errors=uniq(state.get("errors", [])),
+            logs=state.get("logs", []),
+            notes=notes,
+        )
 
-    suggestions = []
-    first_non_null_doctor: str = ""
-    for c in selected:
-        if c["doctor_name"] is None:
-            # NULL 항목 추가
-            suggestions.append({
-                "의료진명": None,
-                "진료과": None,
-                "환자의 구체적인 증상": None,
-                "이유": None
-            })
-        else:
-            reason = []
-            
-            # 강제 매핑된 경우 특별한 이유 추가
-            if c.get("forced_mapping"):
-                reason.append("환자 희망 의사이나 주 증상과 전문분야 불일치로 인한 강제 매핑")
-            
-            if c.get("title"):
-                reason.append(f"직함:{c['title']}")
-            if c["matched_symptoms"]:
-                reason.append(f"증상매칭:{', '.join(c['matched_symptoms'][:3])}")
-            if c.get("evidence_id"):
-                reason.append(f"근거:{c['evidence_id']}")
-            if not reason:
-                reason.append("증상과의 연관성 기반 추천")
-            suggestions.append({
-                "의료진명": _clean_label(c["doctor_name"] or "(미상)", prefer_korean=True),
-                "진료과": _clean_label(c["dept"], prefer_korean=True),
-                "환자의 구체적인 증상": list(dict.fromkeys(c["matched_symptoms"]))[:5],
-                "이유": "; ".join(reason),
-                "doctor_id": c.get("doctor_id", "")
-            })
-            if not first_non_null_doctor and c.get("doctor_name"):
-                first_non_null_doctor = _clean_label(c["doctor_name"], prefer_korean=True)
+    def run_json(self, input_json: Mapping[str, Any]) -> OutputSchema:
+        query, passthrough = parse_input(input_json)
+        return to_output_schema(self.run(query), passthrough, query)
 
-    # 최종 보정: primary에서 doctor_name이 비어있는 경우, 첫 유효 제안의 의료진명을 사용
-    if not doctor_final and first_non_null_doctor:
-        doctor_final = first_non_null_doctor
+    # --- graph ---------------------------------------------------------------------------------
+    def _build_graph(self) -> StateGraph:
+        graph = StateGraph(AgentState)
+        graph.add_node("analyze", self._analyze)
+        graph.add_node("retrieve", self._retrieve)
+        graph.add_node("select_llm", self._select_llm)
+        graph.add_node("select_rules", self._select_rules)
+        graph.add_node("validate", self._validate)
+        graph.add_node("repair_with_rules", self._repair_with_rules)
+        graph.add_node("finalize", self._finalize)
+        graph.add_edge(START, "analyze")
+        graph.add_edge("analyze", "retrieve")
+        graph.add_conditional_edges("retrieve", self._route_select, {"llm": "select_llm", "rules": "select_rules"})
+        graph.add_edge("select_llm", "validate")
+        graph.add_edge("select_rules", "validate")
+        graph.add_conditional_edges("validate", self._route_validate, {"ok": "finalize", "repair": "repair_with_rules"})
+        graph.add_edge("repair_with_rules", "finalize")
+        graph.add_edge("finalize", END)
+        return graph
 
-    evidence_ids = [c["evidence_id"] for c in selected if c.get("evidence_id")]
+    def _query_top_k(self, query: RecommendationQuery) -> int:
+        return _clamp_top_k(query.top_k) if query.top_k else self.top_k
 
-    out = {
-        "patient_name": query.get("patient_name", ""),
-        "patient_gender": query.get("patient_gender", ""),
-        "phone_num": query.get("phone_num", ""),
-        "chat_start_date": query.get("chat_start_date", ""),
-        "symptoms": syms_norm,
-        "visit_type": query.get("visit_type", ""),
-        "preference_datetime": query.get("preference_datetime", []),
-        "dept": dept_final,
-        "doctor_name": doctor_final,
-        "top_k_suggestions": suggestions,
-        "retrieval_evidence": evidence_ids
-    }
-    return out
+    def _analyze(self, state: AgentState) -> dict[str, Any]:
+        analyzed = analyze(state["query"], self.index, self.rules, self._lexicon)
+        return {"analyzed": analyzed, "logs": ["analyze"], "errors": list(analyzed.errors)}
 
-def build_and_run_agent(input_json: Dict[str, Any]) -> OutputSchema:
-    """Prefer LangGraph when available; otherwise fallback pipeline."""
-    if HAS_LANGGRAPH:
-        graph = build_langgraph_agent()
-        if graph is not None:
-            app = graph.compile()
-            state = {"input_json": input_json, "retrieved": [], "retrieval_ok": False, "llm_ok": True, "draft_output": {}, "output": {}, "logs": [], "errors": []}
-            final = app.invoke(state)
-            return enforce_output(final["output"])
-    # Fallback path
-    retriever = get_shared_retriever()
-    rules = AdminRules()
-    top_k = int(os.getenv("TOP_K", str(rules.get_top_k())))
-    retrieved = retriever.retrieve(input_json.get("symptoms", []), top_k=max(12, top_k*3))
-    llm = LLMClient()
-    llm_output = llm.structured_select(input_json, retrieved, rules)
-    if llm_output:
-        payload = {
-            "patient_name": input_json.get("patient_name", ""),
-            "patient_gender": input_json.get("patient_gender", ""),
-            "phone_num": input_json.get("phone_num", ""),
-            "chat_start_date": input_json.get("chat_start_date", ""),
-            "symptoms": input_json.get("symptoms", []),
-            "visit_type": input_json.get("visit_type", ""),
-            "preference_datetime": input_json.get("preference_datetime", []),
-            "dept": llm_output.get("dept", ""),
-            "doctor_name": llm_output.get("doctor_name", ""),
-            "top_k_suggestions": llm_output.get("top_k_suggestions", []),
-            "retrieval_evidence": llm_output.get("retrieval_evidence", []),
-        }
-        return enforce_output(payload)
-    payload = _select_with_rules(input_json, retrieved, rules)
-    return enforce_output(payload)
+    def _retrieve(self, state: AgentState) -> dict[str, Any]:
+        query, analyzed = state["query"], state["analyzed"]
+        cfg = self.rules.retrieval
+        errors: list[str] = []
+        try:
+            hits = self.index.search(
+                analyzed.retrieval_query,
+                dept_scores=analyzed.dept_scores,
+                rrf_k=cfg.rrf_k,
+                channel_weights=cfg.channel_weights,
+                dense_pool=cfg.dense_pool,
+                errors=errors,  # a failing query embedding degrades to BM25 + rules inside search()
+            )
+        except Exception as exc:  # defensive: an index bug must not crash the request
+            logger.warning("rag_retrieve_failed error=%s", type(exc).__name__)
+            hits = []
+            errors.append(f"retrieve_error:{type(exc).__name__}")
+        hits = with_preferred(hits, analyzed.preferred_id, self.index)
+        eligible = eligible_hits(hits, self.index, self.rules, query, analyzed.preferred_id, analyzed.excluded_ids)
+        order = rank_by_rules(eligible, self.index, self.rules, analyzed.preferred_id)
+        return {"hits": hits, "candidate_ids": order, "logs": [f"retrieve:{len(hits)}"], "errors": errors}
 
-def build_langgraph_agent():
-    if not HAS_LANGGRAPH:
+    def _route_select(self, state: AgentState) -> str:
+        return "llm" if state.get("candidate_ids") and self.llm is not None else "rules"
+
+    def _select_rules(self, state: AgentState) -> dict[str, Any]:
+        candidates = state.get("candidate_ids", [])
+        reason = "no_candidates" if not candidates else ("llm_disabled" if self.llm is None else None)
+        top_k = self._query_top_k(state["query"])
+        return {"draft_ids": candidates[:top_k], "method": "rules", "fallback_reason": reason,
+                "logs": ["select_rules"]}
+
+    def _select_llm(self, state: AgentState) -> dict[str, Any]:
+        assert self.llm is not None
+        query, analyzed = state["query"], state["analyzed"]
+        top_k = self._query_top_k(query)
+        shown = state.get("candidate_ids", [])[: max(self.rules.retrieval.llm_candidates, top_k)]
+        payload = selection_payload(query, analyzed, shown, self.index, top_k)
+        messages = build_selection_messages(payload, top_k=top_k, title_order=self.rules.title_order)
+        try:
+            selection = self.llm.invoke(DoctorSelection, messages, role="chat")
+        except Exception as exc:  # network, schema, quota ...: the rule path repairs it
+            logger.warning("rag_llm_failed error=%s", type(exc).__name__)
+            name = type(exc).__name__
+            return {"selection": None, "method": "llm", "fallback_reason": f"llm_error:{name}",
+                    "errors": [f"llm_error:{name}"], "logs": ["select_llm_failed"]}
+        return {"selection": selection, "candidate_ids": shown, "method": "llm", "fallback_reason": None,
+                "logs": ["select_llm"]}
+
+    def _validate(self, state: AgentState) -> dict[str, Any]:
+        """Check the draft without raising; invalid drafts go to ``repair_with_rules``."""
+        candidates = state.get("candidate_ids", [])
+        top_k = self._query_top_k(state["query"])
+        try:
+            if state.get("method") == "llm":
+                selection = state.get("selection")
+                if selection is None:
+                    return {"valid": False, "logs": ["validate:no_draft"]}
+                grounded = ground_selection(
+                    selection,
+                    rules_order=candidates,
+                    preferred_id=state["analyzed"].preferred_id,
+                    top_k=top_k,
+                    index=self.index,
+                    symptoms=state["query"].symptoms,
+                )
+                if not grounded.valid:
+                    return {"valid": False, "fallback_reason": "llm_ungrounded", "errors": grounded.errors,
+                            "logs": ["validate:ungrounded"]}
+                return {"valid": True, "draft_ids": grounded.ids, "llm_reasons": grounded.reasons,
+                        "llm_matched": grounded.matched, "errors": grounded.errors, "logs": ["validate:ok"]}
+            draft = state.get("draft_ids", [])
+            ok = len(draft) == len(set(draft)) and len(draft) <= top_k and set(draft) <= set(candidates)
+            return {"valid": ok, "logs": ["validate:ok" if ok else "validate:invalid_rules_draft"]}
+        except Exception as exc:  # defensive: a validator bug must not crash the request
+            logger.error("rag_validate_error error=%s", type(exc).__name__)
+            return {"valid": False, "errors": [f"validate_error:{type(exc).__name__}"], "logs": ["validate:error"]}
+
+    def _route_validate(self, state: AgentState) -> str:
+        return "ok" if state.get("valid") else "repair"
+
+    def _repair_with_rules(self, state: AgentState) -> dict[str, Any]:
+        top_k = self._query_top_k(state["query"])
+        candidates = state.get("candidate_ids", [])
+        return {"draft_ids": candidates[:top_k], "method": "rules", "llm_reasons": {}, "llm_matched": {},
+                "fallback_reason": state.get("fallback_reason") or "invalid_draft", "logs": ["repair_with_rules"]}
+
+    def _finalize(self, state: AgentState) -> dict[str, Any]:
+        picks = build_picks(
+            state.get("draft_ids", []),
+            index=self.index,
+            analyzed=state["analyzed"],
+            query=state["query"],
+            llm_reasons=state.get("llm_reasons"),
+            llm_matched=state.get("llm_matched"),
+        )
+        return {"picks": picks, "logs": ["finalize"]}
+
+
+def _clamp_top_k(value: int) -> int:
+    return max(TOP_K_RANGE[0], min(TOP_K_RANGE[1], int(value)))
+
+
+# ======================================================================================
+# JSON contract (v1-compatible input, OutputSchema output)
+# ======================================================================================
+_PASSTHROUGH_STR = ("patient_name", "patient_gender", "phone_num", "chat_start_date", "visit_type")
+
+
+def _str_or_none(value: Any) -> str | None:
+    if value is None:
         return None
-    from typing import TypedDict
+    text = str(value).strip()
+    return text or None
 
-    class State(TypedDict, total=False):
-        input_json: Dict[str, Any]
-        retrieved: List[Dict[str, Any]]
-        retrieval_ok: bool
-        llm_ok: bool
-        draft_output: Dict[str, Any]
-        output: Dict[str, Any]
-        logs: List[str]
-        errors: List[str]
 
-    graph = StateGraph(State)
-    rules = AdminRules()
-    retriever = get_shared_retriever()
-    llm = LLMClient()
+def _top_k_or_none(value: Any) -> int | None:
+    """``3``, ``"3"`` and ``3.0`` are accepted (JSON clients send any of them); anything else is ignored."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    try:
+        return int(str(value).strip())
+    except ValueError:
+        return None
 
-    def log(state, msg: str):
-        logs = state.get("logs", [])
-        logs.append(msg)
-        return {"logs": logs}
 
-    def node_prepare(state):
-        # Assume OPENAI_API_KEY is set; LLMClient was constructed
-        out = {"llm_ok": True}
-        out.update(log(state, "prepare"))
-        return out
+def _str_list(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, Sequence):
+        return [str(v).strip() for v in value if v is not None and str(v).strip()]
+    return [str(value).strip()]
 
-    def node_retrieve(state):
-        top_k = int(os.getenv("TOP_K", str(rules.get_top_k())))
-        try:
-            hits = retriever.retrieve(state["input_json"].get("symptoms", []), top_k=max(12, top_k*3))
-        except Exception as e:
-            errs = state.get("errors", []); errs.append(f"retrieve_error:{type(e).__name__}")
-            out = {"retrieved": [], "retrieval_ok": False, "errors": errs}
-            out.update(log(state, "retrieve_fail"))
-            return out
-        provider_hits = [h for h in hits if (h.get("meta", {}).get("doctor_name") and h.get("meta", {}).get("dept"))]
-        out = {"retrieved": hits, "retrieval_ok": len(provider_hits) > 0}
-        out.update(log(state, f"retrieve_ok:{len(hits)}"))
-        return out
 
-    def branch_select(state):
-        if state.get("llm_ok", False):
-            return "llm"
-        return "rules"
+def parse_input(data: Mapping[str, Any]) -> tuple[RecommendationQuery, dict[str, Any]]:
+    """Accept ``symptoms`` (list|str), ``other_info`` (list|str), ``query``/``additional_info``,
+    ``doctor_name``, ``dept``, ``top_k`` and the v1 passthrough fields (any of them may be null)."""
+    if not isinstance(data, Mapping):
+        raise TypeError("input must be a JSON object")
+    extra = [*_str_list(data.get("other_info")), *_str_list(data.get("query")), *_str_list(data.get("additional_info"))]
+    query = RecommendationQuery(
+        symptoms=uniq(_str_list(data.get("symptoms"))),
+        text=" ".join(uniq(extra)),
+        preferred_doctor=_str_or_none(data.get("doctor_name")),
+        department_hint=_str_or_none(data.get("dept")),
+        top_k=_top_k_or_none(data.get("top_k")),
+        patient_name=_str_or_none(data.get("patient_name")),
+        visit_type=_str_or_none(data.get("visit_type")),
+    )
+    passthrough: dict[str, Any] = {k: _str_or_none(data.get(k)) for k in _PASSTHROUGH_STR}
+    passthrough["preference_datetime"] = _str_list(data.get("preference_datetime"))
+    return query, passthrough
 
-    def node_select_llm(state):
-        try:
-            res = llm.structured_select(state["input_json"], state.get("retrieved", []), rules)
-            if not res:
-                # LLM이 결과를 반환하지 않은 경우 (API 키 문제, 모델 응답 없음 등)
-                # 자동으로 규칙 기반(rules-based) 선택 로직으로 fallback 수행
-                #print("⚠️  LLM 선택 실패: 결과 없음 → 규칙 기반 로직으로 자동 전환")
-                errs = state.get("errors", []); errs.append("llm_select_none_fallback_to_rules")
-                res = _select_with_rules(state["input_json"], state.get("retrieved", []), rules)
-                out = {"draft_output": res, "llm_ok": False, "errors": errs}
-                out.update(log(state, "select_llm_fail_fallback_rules"))
-                return out
-            
-            # LLM 결과를 완전한 형태로 보완
-            input_json = state["input_json"]
-            complete_res = {
-                "patient_name": input_json.get("patient_name", ""),
-                "patient_gender": input_json.get("patient_gender", ""),
-                "phone_num": input_json.get("phone_num", ""),
-                "chat_start_date": input_json.get("chat_start_date", ""),
-                "symptoms": input_json.get("symptoms", []),
-                "visit_type": input_json.get("visit_type", ""),
-                "preference_datetime": input_json.get("preference_datetime", []),
-                "dept": res.get("dept", ""),
-                "doctor_name": res.get("doctor_name", ""),
-                "top_k_suggestions": res.get("top_k_suggestions", []),
-                "retrieval_evidence": res.get("retrieval_evidence", [])
-            }
-            
-            # LLM이 성공적으로 결과를 반환한 경우
-            #print("✅ LLM 기반 의료진 선택 완료")
-            out = {"draft_output": complete_res}
-            out.update(log(state, "select_llm_ok"))
-            return out
-        except Exception as e:
-            # LLM 호출 중 예외 발생 (네트워크 오류, API 키 오류, 모델 오류 등)
-            # 자동으로 규칙 기반(rules-based) 선택 로직으로 fallback 수행
-            # print(f"⚠️  LLM 선택 오류 ({type(e).__name__}): {str(e)[:100]} → 규칙 기반 로직으로 자동 전환")
-            errs = state.get("errors", []); errs.append(f"llm_error_{type(e).__name__}_fallback_to_rules")
-            res = _select_with_rules(state["input_json"], state.get("retrieved", []), rules)
-            out = {"draft_output": res, "llm_ok": False, "errors": errs}
-            out.update(log(state, "select_llm_error_fallback_rules"))
-            return out
 
-    def node_select_rules(state):
-        # 처음부터 규칙 기반 선택을 사용하는 경우 (LLM 비활성화 상태)
-        # print("🔧 규칙 기반 의료진 선택 수행 (LLM 미사용)")
-        res = _select_with_rules(state["input_json"], state.get("retrieved", []), rules)
-        out = {"draft_output": res}
-        out.update(log(state, "select_rules_ok"))
-        return out
+def to_output_schema(result: AgentResult, passthrough: Mapping[str, Any], query: RecommendationQuery) -> OutputSchema:
+    first = result.picks[0] if result.picks else None
+    return OutputSchema(
+        **passthrough,
+        symptoms=[s.strip() for s in query.symptoms if s.strip()],
+        dept=first.department if first else (result.departments[0] if result.departments else ""),
+        doctor_name=first.name if first else "",
+        doctor_id=first.doc_id if first else None,
+        top_k_suggestions=[
+            Suggestion.model_validate(
+                {"의료진명": p.name, "진료과": p.department, "환자의 구체적인 증상": p.matched_symptoms, "이유": p.reason,
+                 "doctor_id": p.doc_id}
+            )
+            for p in result.picks
+        ],
+        retrieval_evidence=[p.evidence_id for p in result.picks],
+        method=result.method,
+        fallback_reason=result.fallback_reason,
+        errors=result.errors,
+        notes=result.notes,
+    )
 
-    def branch_validate(state):
-        draft = state.get("draft_output", {})
-        try:
-            enforce_output(draft)
-            return "ok"
-        except Exception:
-            return "repair"
 
-    def node_validate(state):
-        draft = state.get("draft_output", {})
-        validated = enforce_output(draft)
-        out = {"output": json.loads(validated.model_dump_json(by_alias=True))}
-        out.update(log(state, "validate_ok"))
-        return out
+# ======================================================================================
+# Standalone default agent (CLIs, Flask wrapper, v1 callers)
+# ======================================================================================
+_DEFAULT_AGENT: RAGDoctorAgent | None = None
+_DEFAULT_LOCK = threading.Lock()
 
-    def node_repair_with_rules(state):
-        res = _select_with_rules(state["input_json"], state.get("retrieved", []), rules)
-        validated = enforce_output(res)
-        out = {"output": json.loads(validated.model_dump_json(by_alias=True))}
-        out.update(log(state, "repair_with_rules"))
-        return out
 
-    graph.add_node("prepare", node_prepare)
-    graph.add_node("retrieve", node_retrieve)
-    graph.add_node("select_llm", node_select_llm)
-    graph.add_node("select_rules", node_select_rules)
-    graph.add_node("validate", node_validate)
-    graph.add_node("repair_with_rules", node_repair_with_rules)
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
-    graph.set_entry_point("prepare")
-    graph.add_edge("prepare", "retrieve")
-    graph.add_conditional_edges("retrieve", branch_select, {"llm": "select_llm", "rules": "select_rules"})
-    graph.add_edge("select_rules", "validate")
-    graph.add_edge("select_llm", "validate")
-    graph.add_conditional_edges("validate", branch_validate, {"ok": END, "repair": "repair_with_rules"})
-    graph.add_edge("repair_with_rules", END)
 
-    return graph
+def load_standalone_records() -> list[DoctorRecord]:
+    """``RAG_DATA_DIR`` corpus (v2 flat layout or v1 ``db_data/``) if present, else the sample hospital."""
+    data_dir = os.getenv("RAG_DATA_DIR", "").strip()
+    if data_dir:
+        root = Path(data_dir)
+        records: list[DoctorRecord] = []
+        for directory in (root, root / "db_data", root / "db_data" / "preprocessed"):
+            if directory.is_dir():
+                records.extend(load_records_dir(directory))
+        if records:
+            return coerce_records(records, merge=True)
+        logger.warning("rag_data_dir_empty fallback=sample_hospital")
+    explicit = os.getenv("RAG_DOCTORS_PATH", "").strip()
+    path = Path(explicit) if explicit else find_sample_doctors_file()
+    if path is None or not path.is_file():
+        logger.warning("rag_no_doctor_roster_found")
+        return []
+    return load_records(path)
+
+
+def build_default_agent(*, use_llm: bool | None = None, use_embeddings: bool | None = None) -> RAGDoctorAgent:
+    """Agent configured from the environment. The LLM/embeddings are used only when ``OPENAI_API_KEY``
+    is set (and ``RAG_DISABLE_LLM`` / ``RAG_DISABLE_EMBEDDINGS`` are not)."""
+    rules_path = Path(os.getenv("RAG_RULES_PATH", "").strip() or DEFAULT_RULES_PATH)
+    rules = load_rules(rules_path)
+    use_llm = (not _env_flag("RAG_DISABLE_LLM")) if use_llm is None else use_llm
+    use_embeddings = (not _env_flag("RAG_DISABLE_EMBEDDINGS")) if use_embeddings is None else use_embeddings
+    llm = default_llm_from_env() if use_llm else None
+    embedder = default_embedder_from_env() if use_embeddings else None
+    data_dir = os.getenv("RAG_DATA_DIR", "").strip()
+    index_dir = Path(data_dir) / "index" if data_dir else default_index_dir()  # where `ingest` writes
+    return RAGDoctorAgent.from_records(
+        load_standalone_records(), rules=rules, llm=llm, embedder=embedder, index_dir=index_dir
+    )
+
+
+def default_agent() -> RAGDoctorAgent:
+    global _DEFAULT_AGENT
+    with _DEFAULT_LOCK:
+        if _DEFAULT_AGENT is None:
+            _DEFAULT_AGENT = build_default_agent()
+        return _DEFAULT_AGENT
+
+
+def reset_default_agent() -> None:
+    global _DEFAULT_AGENT
+    with _DEFAULT_LOCK:
+        _DEFAULT_AGENT = None
+
+
+def build_and_run_agent(input_json: Mapping[str, Any], *, agent: RAGDoctorAgent | None = None) -> OutputSchema:
+    """v1 entry point: JSON in, ``OutputSchema`` out. The graph is compiled once and reused."""
+    return (agent or default_agent()).run_json(input_json)

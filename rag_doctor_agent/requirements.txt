@@ -1,7 +1,3 @@
-openai>=1.35.0
-numpy>=1.23.0
-pydantic>=2.6.1
-pyyaml>=6.0.1
-python-dotenv>=1.0.1
-langgraph>=0.2.20
-flask
+# rag_doctor_agent uses the project's pinned stack (resolved with --exclude-newer 2025-09-30).
+# Install from the repository root:  pip install -r requirements.lock.txt && pip install -e . --no-deps
+-r ../requirements.lock.txt

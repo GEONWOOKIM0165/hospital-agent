@@ -1,250 +1,120 @@
+"""LLM seam for doctor selection and admin commands.
+
+The agent accepts any object with ``invoke(schema, messages, *, role)`` returning a schema
+instance (structurally the application's ``main.llm.port.StructuredLLM``; this package never
+imports ``main``). ``OpenAIStructuredLLM`` is the standalone implementation used by the CLIs and
+the Flask wrapper: OpenAI Structured Outputs (``json_schema`` strict) via langchain-openai, model
+from ``CHAT_MODEL`` (default ``gpt-4.1-mini``).
+"""
+
 from __future__ import annotations
-from typing import List, Dict, Any, Optional
-import os, json
-from dotenv import load_dotenv
-load_dotenv()
 
-try:
-    from openai import OpenAI
-except Exception:
-    OpenAI = None
+import json
+import os
+from collections.abc import Sequence
+from functools import cached_property
+from typing import Any, Literal, Protocol, TypeVar
 
-class LLMClient:
-    def __init__(self, model: str = None, embed_model: str = None):
-        self.chat_model = model or os.getenv("CHAT_MODEL", "gpt-5.2")
-        self.embed_model = embed_model or os.getenv("EMBED_MODEL", "text-embedding-3-large")
-        api_key = os.getenv("OPENAI_API_KEY")
-        if not api_key or OpenAI is None:
-            raise RuntimeError("OPENAI_API_KEY missing or openai package not available.")
-        self.client = OpenAI()
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from pydantic import BaseModel, Field, SecretStr
 
-    def embed(self, texts: List[str]):
-        # Provided for convenience; embedding is handled by embeddings_openai in retriever
-        res = self.client.embeddings.create(model=self.embed_model, input=texts)
-        return [d.embedding for d in res.data]
+from ..prompts.prompt_templates import SELECTION_SYSTEM_PROMPT
 
-    def structured_select(self, query_payload: Dict[str, Any], retrieved: List[Dict[str, Any]], rules) -> Optional[Dict[str, Any]]:
-        from ..prompts.prompt_templates import SYSTEM_PROMPT
-        # TOP_K 환경변수를 고려한 동적 프롬프트 생성
-        top_k = rules.get_top_k()
-        dynamic_prompt = SYSTEM_PROMPT.replace("TOP K", f"TOP {top_k}")
-        system = {"role": "system", "content": dynamic_prompt}
-        user = {"role": "user", "content": json.dumps({"input": query_payload, "retrieved": retrieved, "rules": rules.rules, "top_k": top_k}, ensure_ascii=False)}
-        tool_schema = {
-            "type": "function",
-            "function": {
-                "name": "select_doctor",
-                "description": "진료과/의료진 매핑을 구조화 JSON으로 반환",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "dept": {"type": "string"},
-                        "doctor_name": {"type": "string"},
-                        "top_k_suggestions": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "의료진명": {"type": ["string", "null"]},
-                                    "진료과": {"type": ["string", "null"]},
-                                    "환자의 구체적인 증상": {"type": ["array", "null"], "items": {"type": "string"}},
-                                    "이유": {"type": ["string", "null"]}
-                                },
-                                "required": ["의료진명", "진료과", "환자의 구체적인 증상", "이유"],
-                                "additionalProperties": False
-                            }
-                        },
-                        "retrieval_evidence": {"type": "array", "items": {"type": "string"}}
-                    },
-                    "required": ["dept", "doctor_name", "top_k_suggestions", "retrieval_evidence"],
-                    "additionalProperties": False
-                }
-            }
-        }
-        try:
-            res = self.client.chat.completions.create(
-                model=self.chat_model,
-                messages=[system, user],
-                tools=[tool_schema],
-                tool_choice={"type": "function", "function": {"name": "select_doctor"}},
-                temperature=0.2,
-            )
-            if res.choices and res.choices[0].message.tool_calls:
-                tool_call = res.choices[0].message.tool_calls[0]
-                if tool_call.function.name == "select_doctor":
-                    try:
-                        return json.loads(tool_call.function.arguments)
-                    except Exception:
-                        pass
-        except Exception:
-            return None
-        return None
+T = TypeVar("T", bound=BaseModel)
+Role = Literal["router", "chat"]
 
-    def process_admin_command(self, command_text: str, current_rules: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """자연어 관리자 명령을 해석하고 실행합니다."""
-        system_prompt = """당신은 병원 관리 시스템의 AI 어시스턴트입니다. 
-사용자의 자연어 명령을 분석하여 다음 작업들을 수행할 수 있습니다:
+DEFAULT_CHAT_MODEL = "gpt-4.1-mini"
+# Reasoning models reject a non-default temperature (v1 sent temperature=0.2 and silently fell back).
+_REASONING_PREFIXES = ("gpt-5", "o1", "o3", "o4")
 
-1. 의료진 예약 상태 변경 (예: "홍길동 선생님 예약 중단", "이영희 교수님 예약 재개")
-2. 직함 우선순위 설정 (예: "센터장 → 교수 → 전문의 순서로 우선순위 설정")
-3. 진료과별 가중치 조정 (예: "내과 가중치를 1.5로 설정")
-4. 증상별 매핑 규칙 추가 (예: "두통은 신경과로 연결")
 
-명령을 분석하여 적절한 작업 타입과 매개변수를 JSON으로 반환하세요.
-"""
+class StructuredLLMLike(Protocol):
+    def invoke(self, schema: type[T], messages: Sequence[BaseMessage], *, role: Role = "chat") -> T: ...
 
-        user_prompt = f"""
-현재 규칙 상태:
-{json.dumps(current_rules, ensure_ascii=False, indent=2)}
 
-사용자 명령: "{command_text}"
+class LLMNotConfigured(RuntimeError):
+    """``OPENAI_API_KEY`` is missing: run rule-based."""
 
-이 명령을 분석하여 다음 형식으로 응답하세요:
-"""
 
-        tool_schema = {
-            "type": "function",
-            "function": {
-                "name": "execute_admin_command",
-                "description": "관리자 명령을 해석하고 실행 계획을 반환합니다",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "command_type": {
-                            "type": "string",
-                            "enum": ["doctor_availability", "title_priority", "dept_weight", "symptom_mapping", "unknown"],
-                            "description": "명령의 유형"
-                        },
-                        "action": {
-                            "type": "string",
-                            "enum": ["set", "add", "remove", "update"],
-                            "description": "수행할 작업"
-                        },
-                        "parameters": {
-                            "type": "object",
-                            "description": "명령 실행에 필요한 매개변수들"
-                        },
-                        "confidence": {
-                            "type": "number",
-                            "minimum": 0,
-                            "maximum": 1,
-                            "description": "명령 해석의 신뢰도 (0-1)"
-                        },
-                        "explanation": {
-                            "type": "string",
-                            "description": "명령 해석에 대한 설명"
-                        }
-                    },
-                    "required": ["command_type", "action", "parameters", "confidence", "explanation"]
-                }
-            }
+# --- selection schema (strict structured output: every field required, no defaults) ---------------
+class SelectedDoctor(BaseModel):
+    doctor_id: int = Field(description="candidates 에 있는 doctor_id 중 하나")
+    reason: str = Field(description="전문 분야와 증상의 관련성을 설명하는 한국어 해요체 한두 문장 (수치·진단 금지)")
+    matched_symptoms: list[str] = Field(description="환자가 말한 증상 표현 중 이 의료진과 관련된 것")
+
+
+class DoctorSelection(BaseModel):
+    department: str = Field(description="첫 번째 의료진의 진료과")
+    suggestions: list[SelectedDoctor] = Field(description="적합한 순서대로, 서로 다른 의료진")
+
+
+def build_selection_messages(payload: dict[str, Any], *, top_k: int, title_order: Sequence[str]) -> list[BaseMessage]:
+    system = SELECTION_SYSTEM_PROMPT.format(top_k=top_k, title_order=" > ".join(title_order) or "없음")
+    return [
+        SystemMessage(content=system),
+        HumanMessage(content=json.dumps(payload, ensure_ascii=False, sort_keys=True)),
+    ]
+
+
+# --- standalone OpenAI implementation ------------------------------------------------------------
+def is_reasoning_model(model: str) -> bool:
+    return model.startswith(_REASONING_PREFIXES)
+
+
+class OpenAIStructuredLLM:
+    def __init__(
+        self,
+        model: str | None = None,
+        *,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        timeout_s: float = 30.0,
+        max_retries: int = 2,
+    ) -> None:
+        key = (api_key or os.getenv("OPENAI_API_KEY") or "").strip()
+        if not key:
+            raise LLMNotConfigured("OPENAI_API_KEY is not set")
+        self._api_key = key
+        self.model = model or os.getenv("CHAT_MODEL") or DEFAULT_CHAT_MODEL
+        self._base_url = base_url or os.getenv("OPENAI_BASE_URL") or None
+        self._timeout_s = timeout_s
+        self._max_retries = max_retries
+
+    def _params(self) -> dict[str, Any]:
+        return {"reasoning_effort": "minimal"} if is_reasoning_model(self.model) else {"temperature": 0.0}
+
+    def describe(self, role: Role = "chat") -> dict[str, Any]:
+        return {
+            "provider": "openai",
+            "base_url": self._base_url or "https://api.openai.com/v1",
+            "model": self.model,
+            "params": self._params(),
+            "structured": "json_schema-strict",
         }
 
-        try:
-            res = self.client.chat.completions.create(
-                model=self.chat_model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
-                tools=[tool_schema],
-                tool_choice={"type": "function", "function": {"name": "execute_admin_command"}},
-                temperature=0.1,
-            )
-            
-            if res.choices and res.choices[0].message.tool_calls:
-                tool_call = res.choices[0].message.tool_calls[0]
-                if tool_call.function.name == "execute_admin_command":
-                    try:
-                        return json.loads(tool_call.function.arguments)
-                    except Exception:
-                        pass
-        except Exception as e:
-            # print(f"LLM 명령어 처리 오류: {e}")
-            return None
-        return None
+    @cached_property
+    def _chat(self) -> Any:
+        from langchain_openai import ChatOpenAI  # heavy import, only when an LLM is really used
 
-    def convert_symbols_to_natural_language(self, text: str) -> Optional[str]:
-        """기호가 포함된 텍스트를 자연어로 변환합니다."""
-        system_prompt = """당신은 병원 관리 시스템에서 기호가 포함된 텍스트를 자연어로 변환하는 전문가입니다.
-다양한 기호들을 의미에 맞는 한국어 자연어로 변환해주세요.
+        return ChatOpenAI(
+            model=self.model,
+            api_key=SecretStr(self._api_key),
+            base_url=self._base_url,
+            timeout=self._timeout_s,
+            max_retries=self._max_retries,
+            **self._params(),
+        )
 
-변환 규칙:
-1. 직함 우선순위 매핑 (가장 중요!):
-   - "센터장→원장→교수→전문의" 같은 패턴은 의료진 매핑 순서를 의미합니다
-   - → (유니코드 화살표), - (하이픈), > 등은 모두 "다음"으로 변환
-   - 반드시 끝에 "순으로 우선순위 설정"을 추가해주세요
-   
-2. 가중치 설정:
-   - = (등호): "가중치를" 또는 "값을"
-   - : (콜론): "가중치를" (숫자가 뒤에 오는 경우)
-   
-3. 증상-진료과 매핑:
-   - -> (ASCII 화살표): "은" + "로 연결"
-   - : (콜론): "은" + "로 연결" (진료과가 뒤에 오는 경우)
+    def invoke(self, schema: type[T], messages: Sequence[BaseMessage], *, role: Role = "chat") -> T:
+        runnable = self._chat.with_structured_output(schema, method="json_schema", strict=True)
+        result = runnable.invoke(list(messages))
+        if result is None:
+            raise ValueError(f"empty structured output for {schema.__name__}")
+        return result if isinstance(result, schema) else schema.model_validate(result)
 
-예시:
-- "센터장→원장→교수→전문의" → "센터장 다음 원장 다음 교수 다음 전문의 순으로 우선순위 설정"
-- "대표원장→교수→전문의" → "대표원장 다음 교수 다음 전문의 순으로 우선순위 설정"
-- "내과 = 1.5" → "내과 가중치를 1.5로 설정"
-- "두통 -> 신경과" → "두통은 신경과로 연결"
-- "복통: 내과" → "복통은 내과로 연결"
 
-특히 직함(원장, 교수, 전문의, 센터장 등)이 포함된 화살표 패턴은 반드시 매핑 순서 설정으로 해석해주세요."""
-
-        user_prompt = f'다음 텍스트를 자연어로 변환해주세요: "{text}"'
-
-        tool_schema = {
-            "type": "function",
-            "function": {
-                "name": "convert_to_natural_language",
-                "description": "기호가 포함된 텍스트를 자연어로 변환합니다",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "converted_text": {
-                            "type": "string",
-                            "description": "자연어로 변환된 텍스트"
-                        },
-                        "conversion_type": {
-                            "type": "string",
-                            "enum": ["priority_order", "weight_setting", "symptom_mapping", "general"],
-                            "description": "변환 타입"
-                        },
-                        "confidence": {
-                            "type": "number",
-                            "minimum": 0,
-                            "maximum": 1,
-                            "description": "변환의 신뢰도"
-                        }
-                    },
-                    "required": ["converted_text", "conversion_type", "confidence"]
-                }
-            }
-        }
-
-        try:
-            res = self.client.chat.completions.create(
-                model=self.chat_model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
-                tools=[tool_schema],
-                tool_choice={"type": "function", "function": {"name": "convert_to_natural_language"}},
-                temperature=0.1,
-            )
-            
-            if res.choices and res.choices[0].message.tool_calls:
-                tool_call = res.choices[0].message.tool_calls[0]
-                if tool_call.function.name == "convert_to_natural_language":
-                    try:
-                        result = json.loads(tool_call.function.arguments)
-                        if result.get("confidence", 0) > 0.7:  # 신뢰도 70% 이상만
-                            return result.get("converted_text")
-                    except Exception:
-                        pass
-        except Exception as e:
-            # print(f"LLM 기호 변환 오류: {e}")
-            return None
+def default_llm_from_env() -> OpenAIStructuredLLM | None:
+    try:
+        return OpenAIStructuredLLM()
+    except LLMNotConfigured:
         return None

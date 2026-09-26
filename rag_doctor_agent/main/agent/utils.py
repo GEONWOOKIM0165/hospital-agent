@@ -1,103 +1,116 @@
+"""Text helpers shared by retrieval, symptom matching and the admin-rule parser.
+
+Korean attaches particles (조사) to nouns ("허리가", "무릎이"), so plain whitespace tokens never
+match a doctor card that says "허리 통증". Two cheap, dependency-free tools fix that:
+``strip_josa`` removes one trailing particle, and ``char_ngrams`` turns every word into character
+bigrams so partial overlaps (compounds such as "허리디스크") still score in BM25.
+"""
+
+from __future__ import annotations
+
 import re
 import unicodedata
+from collections.abc import Hashable, Iterable
+from typing import TypeVar
 
-def normalize_text(text: str) -> str:
+H = TypeVar("H", bound=Hashable)
+
+_ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍﻿"), " ")
+_WORD_RE = re.compile(r"[가-힣]+|[a-z]+")
+_HANGUL_RE = re.compile(r"[가-힣]")
+
+# One trailing particle is removed. Particles that are also frequent noun endings in this domain
+# are deliberately absent: "과" (내과, 정형외과), "로" (피로), "의" (전문의).
+JOSA: tuple[str, ...] = tuple(
+    sorted(
+        {
+            "에서는", "에서도", "으로는", "으로도", "에서", "에게", "한테", "께서", "까지", "부터",
+            "처럼", "보다", "이랑", "으로", "하고", "은", "는", "이", "가", "을", "를", "에", "도",
+            "만", "랑", "와",
+        },
+        key=lambda j: (-len(j), j),
+    )
+)
+
+_PHONE_RE = re.compile(r"(?<!\d)(?:\+?82[-.\s]?0?|0)\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)")
+_RRN_RE = re.compile(r"(?<!\d)\d{6}[-\s]?[1-8]\d{6}(?!\d)")
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_LONG_DIGITS_RE = re.compile(r"\d{7,}")
+PII_PLACEHOLDER = "[개인정보]"
+
+
+def normalize_text(text: object) -> str:
+    """NFKC, lower case, zero-width characters removed, whitespace collapsed."""
     if text is None:
         return ""
-    t = unicodedata.normalize("NFKC", str(text))
-    t = t.replace("\u200b", " ").strip().lower()
-    return t
+    t = unicodedata.normalize("NFKC", str(text)).translate(_ZERO_WIDTH).lower()
+    return " ".join(t.split())
 
-def normalize_text_preserve_symbols(text: str) -> str:
-    """기호를 보존하면서 텍스트를 정규화합니다."""
-    if text is None:
-        return ""
-    # 기본적인 공백 정리만 수행, 기호는 보존
-    t = str(text).replace("\u200b", " ").strip()
-    return t
 
-def normalize_keyboard_symbols_only(text: str) -> str:
-    """자판에 있는 일반적인 기호가 아닌 모든 특수 유니코드 기호를 하이픈(-)으로 대체합니다."""
-    if text is None:
-        return ""
-    
-    t = str(text).strip()
-    
-    # 자판에 있는 일반적인 기호들 (ASCII 범위) - 이것들은 보존
-    keyboard_symbols = set("!@#$%^&*()-+={}[]|\\:;\"'<>,.?/~`")
-    
-    # 한글, 영문, 숫자, 공백, 자판 기호가 아닌 모든 문자를 하이픈으로 대체
-    result = ""
-    for char in t:
-        if (char.isalnum() or  # 영문, 숫자
-            '\u1100' <= char <= '\u11FF' or  # 한글 자모
-            '\u3130' <= char <= '\u318F' or  # 한글 호환 자모  
-            '\uAC00' <= char <= '\uD7AF' or  # 한글 완성형
-            char.isspace() or  # 공백
-            char in keyboard_symbols):  # 자판 기호
-            result += char
+def words(text: object) -> list[str]:
+    """Hangul and Latin word tokens. Digits are dropped: dates and phone numbers are noise here."""
+    return _WORD_RE.findall(normalize_text(text))
+
+
+def strip_josa(word: str) -> str:
+    for josa in JOSA:
+        if len(word) > len(josa) and word.endswith(josa):
+            return word[: -len(josa)]
+    return word
+
+
+def is_hangul(word: str) -> bool:
+    return bool(_HANGUL_RE.match(word))
+
+
+def char_ngrams(text: object, n: int = 2) -> list[str]:
+    """Character n-grams per (particle-stripped) Hangul word; Latin words stay whole.
+
+    Words shorter than ``n`` are kept as-is, so a standalone "목" only matches another
+    standalone "목" and never the "목" inside "손목" or "목요일".
+    """
+    grams: list[str] = []
+    for word in words(text):
+        if not is_hangul(word):
+            grams.append(word)
+            continue
+        stem = strip_josa(word)
+        if len(stem) <= n:
+            grams.append(stem)
         else:
-            result += "-"  # 모든 특수 유니코드 기호를 하이픈으로 대체
-    
-    # 연속된 하이픈을 하나로 정리
-    import re
-    result = re.sub(r'-+', '-', result)
-    
-    return result
+            grams.extend(stem[i : i + n] for i in range(len(stem) - n + 1))
+    return grams
 
 
-def translate_symbols_to_text(text: str) -> str:
-    """특수기호를 의미가 있는 텍스트로 변환합니다."""
-    if text is None:
+def uniq(items: Iterable[H]) -> list[H]:
+    """De-duplicate while keeping first-seen order (deterministic)."""
+    return list(dict.fromkeys(items))
+
+
+def clean_label(value: object) -> str:
+    """Prefer the Hangul part of bilingual labels such as ``"정형외과|Orthopedics"``."""
+    text = str(value or "").strip()
+    if not text:
         return ""
-    
-    # 먼저 인식하지 못하는 기호들을 하이픈으로 정규화
-    t = normalize_keyboard_symbols_only(text)
-    original = t
-    
-    # 직함 우선순위 관련 기호들 (화살표 + 하이픈)
-    priority_symbols = ["→", "➜", "⇒", ">>", "≫", "-"]
-    has_priority_symbol = any(symbol in t for symbol in priority_symbols)
-    has_title = any(title in t for title in ["원장", "교수", "전문의", "센터장", "전임의", "임상강사"])
-    
-    if has_priority_symbol:
-        if has_title:
-            # 우선순위 기호들을 "다음"으로 변환
-            for symbol in ["→", "➜", "⇒", ">>", "≫", "-"]:
-                t = t.replace(symbol, " 다음 ")
-            t += " 순으로"
-    
-    # 매핑 관련 화살표들
-    elif any(symbol in t for symbol in ["->", "⟶", "⇨"]):
-        for symbol in ["->", "⟶", "⇨"]:
-            t = t.replace(symbol, "은 ")
-        t += "로 연결"
-    
-    # 가중치 설정 관련 기호들
-    elif "=" in t and any(char.isdigit() or char == "." for char in t):
-        t = t.replace("=", " 가중치를 ") + "로 설정"
-    
-    elif ":" in t and any(char.isdigit() or char == "." for char in t.split(":")[-1]):
-        t = t.replace(":", " 가중치를 ") + "로 설정"
-    
-    # 일반 매핑 (콜론)
-    elif ":" in t:
-        t = t.replace(":", "은 ") + "로 연결"
-    
-    # 여러 공백을 하나로 정리
-    t = " ".join(t.split())
-    
-    return t
+    parts = [p.strip() for p in re.split(r"[|/]+", text) if p.strip()]
+    if not parts:
+        return text
+    korean = [p for p in parts if _HANGUL_RE.search(p)]
+    return korean[0] if korean else parts[0]
 
-def tokenize_ko_en(text: str):
-    t = normalize_text(text)
-    tokens = re.findall(r"[A-Za-z]+|[가-힣]+|\d+", t)
-    return tokens
 
-def uniq_keep_order(seq):
-    seen = set()
-    out = []
-    for x in seq:
-        if x not in seen:
-            out.append(x); seen.add(x)
+def scrub_pii(text: str, *, names: Iterable[str] = ()) -> str:
+    """Mask phone numbers, resident-registration-like numbers, e-mails, long digit runs and given names.
+
+    Applied to anything that leaves the process (LLM prompts); the recommendation itself never
+    needs personal data.
+    """
+    out = _RRN_RE.sub(PII_PLACEHOLDER, text)
+    out = _PHONE_RE.sub(PII_PLACEHOLDER, out)
+    out = _EMAIL_RE.sub(PII_PLACEHOLDER, out)
+    out = _LONG_DIGITS_RE.sub(PII_PLACEHOLDER, out)
+    for name in names:
+        name = (name or "").strip()
+        if len(name) >= 2:
+            out = out.replace(name, PII_PLACEHOLDER)
     return out
