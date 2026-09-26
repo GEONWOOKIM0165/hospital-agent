@@ -33,8 +33,9 @@ ENV PATH="/opt/venv/bin:${PATH}"
 # 1) Third-party runtime dependencies at exactly the versions in requirements.lock.txt.
 #    The lock also pins the dev/studio extras (pytest, ruff, mypy, langgraph-cli ...); using it as a
 #    *constraint* for the runtime requirements in pyproject.toml keeps those tools out of the image.
-#    The lock was resolved on Windows, so uvicorn[standard]'s Linux-only uvloop is pinned here to the
-#    last release before the 2025-09-30 cutoff. Wheels only: the slim image has no compiler.
+#    The lock is universal (platform markers) and already pins Linux-only uvloop; the extra
+#    constraint below repeats that pin so a platform-specific lock also builds. Wheels only: the
+#    slim image has no compiler.
 COPY pyproject.toml requirements.lock.txt ./
 RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" \
         > /tmp/runtime-requirements.txt \
