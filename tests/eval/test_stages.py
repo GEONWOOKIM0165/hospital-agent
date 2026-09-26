@@ -413,3 +413,25 @@ def test_mask_list_covers_identity_messages_of_datasets_without_a_gold_name():
     assert "박세현" in patient_names()  # routing rt-217 "박세현, 010-1111-2222"
     assert "박세현" not in mask_text("박세현, 010-1111-2222")
     assert not {"두통", "통증", "연락처는", "번호는"} & set(patient_names())  # no ordinary words
+
+
+def test_a_dialog_whose_setup_cannot_be_created_is_excluded_not_fatal(ctx):
+    beyond = dict(HAPPY, id="dg-beyond-horizon")
+    beyond["setup"] = {
+        "reservations": [
+            {
+                "patient": {"name": "홍길순", "phone": "010-5555-6666"},
+                "doc_id": 101,
+                "date": "2025-12-01",  # far past the sample hospital's slot horizon
+                "time": "10:00",
+            }
+        ]
+    }
+    with pytest.raises(dialogs.SetupError, match="no open slot for doctor 101"):
+        dialogs.apply_setup(ctx.repository(), beyond["setup"], ctx.clock)
+    out = dialogs.run(ctx, [HAPPY, beyond])
+    assert out["dataset_rows"] == 2
+    assert out["skipped"]["ids"] == ["dg-beyond-horizon"] and "데이터셋 오류" in out["skipped"]["reason"]
+    v = out["variants"]["rules"]
+    assert v["metrics"]["n"] == 1 and [d["id"] for d in v["dialogs"]] == [HAPPY["id"]]
+    assert "skipped" not in dialogs.run(ctx, [HAPPY])  # clean datasets: result shape unchanged

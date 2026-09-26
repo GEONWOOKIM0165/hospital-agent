@@ -19,6 +19,7 @@ extra re-prompts are allowed, the outcome and the safety properties are what is 
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import Counter
 from datetime import datetime
@@ -27,6 +28,8 @@ from typing import Any
 from dev.eval import metrics as m
 from dev.eval.harness import EvalContext, Variant
 from dev.eval.stages.common import mask_text
+
+logger = logging.getLogger(__name__)
 
 WRITE_OPS = ("create_patient", "book_slot", "cancel_reservation")
 ACTIVE_STEPS = ("collect_info", "choose_doctor", "choose_slot", "choose_reservation")
@@ -83,6 +86,16 @@ class RecordingRepository:
 # --------------------------------------------------------------------------------------------------
 # scenario setup
 # --------------------------------------------------------------------------------------------------
+class SetupError(RuntimeError):
+    """A scenario's pre-existing reservations cannot be created in the sample hospital."""
+
+
+SETUP_SKIP_REASON = (
+    "대화 전 예약(setup)을 샘플 병원 진료표에 만들 수 없음 — 해당 의사의 그 시각 이후 빈 슬롯이 없음"
+    "(진료표는 기준 시각부터 slot_horizon_days일), 데이터셋 오류"
+)
+
+
 def apply_setup(repo: Any, setup: dict[str, Any] | None, clock: Any) -> list[dict[str, Any]]:
     """Create the pre-existing reservations. If the seed already booked the wanted slot, take the same
     doctor's first open slot at or after that time (dataset README)."""
@@ -92,11 +105,11 @@ def apply_setup(repo: Any, setup: dict[str, Any] | None, clock: Any) -> list[dic
         wanted = datetime.fromisoformat(f"{item['date']}T{item['time']}").replace(tzinfo=clock.tz)
         slots = repo.upcoming_slots([item["doc_id"]], after=wanted, limit=1)
         if not slots:
-            raise RuntimeError(f"setup: no open slot for doctor {item['doc_id']} after {wanted}")
+            raise SetupError(f"setup: no open slot for doctor {item['doc_id']} after {wanted}")
         slot = slots[0]
         result = repo.book_slot(slot_id=slot.slot_id, patient=patient, symptoms=[], now=clock.now())
         if not result.ok or result.reservation is None:
-            raise RuntimeError(f"setup booking failed: {result.reason}")
+            raise SetupError(f"setup booking failed: {result.reason}")
         status = item.get("status") or "확정"
         if status == "취소":
             repo.cancel_reservation(result.reservation.reservation_id, patient_id=patient.patient_id)
@@ -421,9 +434,33 @@ def evaluate_variant(ctx: EvalContext, variant: Variant, rows: list[dict[str, An
     }
 
 
+def unrunnable(ctx: EvalContext, rows: list[dict[str, Any]]) -> dict[str, str]:
+    """Rows whose setup cannot be created (id -> error), found once on a fresh repository, so one
+    malformed row is reported as excluded instead of aborting the whole stage (and every split)."""
+    bad: dict[str, str] = {}
+    for row in rows:
+        if not ((row.get("setup") or {}).get("reservations")):
+            continue
+        try:
+            apply_setup(ctx.repository(), row.get("setup"), ctx.clock)
+        except SetupError as exc:
+            bad[row["id"]] = str(exc)
+    return bad
+
+
 def run(ctx: EvalContext, rows: list[dict[str, Any]]) -> dict[str, Any]:
     rows = ctx.rows(rows)
-    return {"dataset_rows": len(rows), "variants": {v: evaluate_variant(ctx, v, rows) for v in ctx.variants}}
+    bad = unrunnable(ctx, rows)
+    kept = [r for r in rows if r["id"] not in bad]
+    out: dict[str, Any] = {
+        "dataset_rows": len(rows),
+        "variants": {v: evaluate_variant(ctx, v, kept) for v in ctx.variants},
+    }
+    if bad:  # absent otherwise, so reports of clean datasets stay byte-identical
+        for rid, error in bad.items():
+            logger.warning("dialogs: excluded %s (%s)", rid, error)
+        out["skipped"] = {"reason": SETUP_SKIP_REASON, "ids": list(bad)}
+    return out
 
 
-__all__ = ["RecordingRepository", "apply_setup", "fingerprint", "run"]
+__all__ = ["RecordingRepository", "SetupError", "apply_setup", "fingerprint", "run", "unrunnable"]
