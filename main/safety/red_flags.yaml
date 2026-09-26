@@ -14,6 +14,15 @@
 # - `negation` is the small Korean grammar used to drop hits such as "기절한 적은 없어요" or
 #   "숨이 차지는 않아요". It only looks at the few characters right after a hit, so a later, unrelated
 #   "괜찮을까요?" never cancels an emergency.
+# - `temporal` (clause-scoped, see the section below): a past episode is dropped ("어릴 때 경련을 한 적이
+#   있어요"), and for signals marked `settles: true` a following "지금은 괜찮아요" clause ends the caution.
+#   `temporal: false` exempts a signal (suicidality: a past attempt is itself a risk).
+# - A caution rule may list `cleared_by` reassurance signals ("숨 쉬는 건 괜찮아요"): when the user has already
+#   ruled out the danger sign the caution note would ask them to watch for, the caution is not raised. Only
+#   for precursor cautions (hives → anaphylaxis), never for symptoms that are a risk on their own (chest pain).
+# - Figurative idioms are handled by signal vetoes, one small family each, always keyed on grammar that makes
+#   the phrase non-literal: a collapse verb + a wish/sleep ("쓰러져 자고 싶어요") or a breath-stopping verb as a
+#   manner adverb of laughing/emotion ("숨넘어가게 웃었어요").
 # - Category `advice` / `watch_for` never hard-code a phone number: write {emergency} / {crisis};
 #   messages.py fills them from HospitalInfo.
 version: 1
@@ -47,6 +56,40 @@ fragments:
   KIN: '아이|아기|애기|애(?=가|는|도|한테|를|이)|아들|딸|조카|손주|손녀|손자|아버지|아빠|어머니|엄마|할머니|할아버지|남편|아내|와이프|친구|동생|형|누나|언니|오빠|환자|사람|동료|가족|부모님|어르신|장인|장모|시어머니|시아버지'
   # pain predicates shared by body-part signals
   PAIN: '아프|아파|아픈|아팠|아픔|통증|쑤시|쑤셔|쑤신|결리|결려|저리|저려|저린|저릿|찌르|찔리|찌릿|욱신|뻐근|따끔|화끈'
+  # where chest pain travels to, the direction particle, and the spreading verb ("왼쪽 팔로 퍼져요",
+  # "등까지 뻗쳐요", "팔을 타고 내려가요"). Used only together with chest_pain (a spine patient's
+  # "허리 통증이 다리로 뻗쳐요" never reaches a rule).
+  RAD_TARGET: '(?:왼쪽|오른쪽|왼|오른|양쪽|양)?(?:팔뚝|팔|어깨|턱|등|목|명치|겨드랑이|날개뼈|견갑골|손끝|손|새끼손가락)(?:안쪽|바깥쪽|위쪽|아래쪽|아래|끝쪽|끝|부분|근처|주변)?'
+  RAD_DIR: '까지|으로|로|쪽으로|쪽까지|방향으로'
+  RAD_VERB: '뻗|퍼지|퍼져|퍼졌|퍼진|번지|번져|번졌|번진|전해|전달|내려가|내려갔|내려와|내려오|올라가|올라와|올라오|타고|이어져|이어지|이어진|울려|울리|옮겨|저려오|저려와|땡겨|당겨'
+  # skin / wound nouns for bone showing through ("뼈가 살 밖으로", "상처 사이로 뼈가")
+  SKIN: '살갗|살점|살(?![짝찐쪄빠])|피부|상처'
+  # medicines. Bare 약 is not part of 한약/보약/치약 nor 약간/약속/약국/약하다… (the text has no spaces, so a
+  # wider look-behind would also eat "안녕하세요 약을…" = 요+약)
+  DRUG: '(?<![한보치])약(?!간|속|국|사|혼|점|하|해|효|자|골|물|한(?!통|꺼번|번에|줌|움큼|웅큼|주먹|봉지|달치))|알약|약물|수면제|수면유도제|수면약|진통제|타이레놀|신경안정제|안정제|진정제|항불안제|항우울제|정신과약|혈압약|당뇨약|감기약|해열제|졸피뎀|스테로이드|인슐린|아스피린|철분제|근이완제|항경련제|진통소염제|소염진통제|두통약|피임약|항응고제|와파린|갑상선약|멜라토닌'
+  # dosage forms written after the drug name ("해열제 시럽", "진통제 알약")
+  DOSE_FORM: '시럽|물약|알약|캡슐|패치|정'
+  # how an overdose happened (between the drug and the amount): "실수로", "모르고", "한꺼번에"
+  DOSE_MANNER: '실수로|잘못해서|잘못|모르고|착각해서|착각하고|헷갈려서|헷갈려|몰래|홧김에|술김에|그만|방금|아까|어젯밤|어제|오늘|또'
+  # amounts that make an ingestion an overdose
+  OVERQTY: '한꺼번에|한번에|왕창|통째로|병째|한병을다|한병다|한병을|한병|한상자|한곽|한판|한통을다|한통다|한통을|한통|한줌|몽땅|과다하게|과하게|과량|잔뜩|수십알|수십개|(?:[5-9]|[1-9][0-9]+)(?:알|정|개|캡슐|봉|포)|다섯알|여섯알|일곱알|여덟알|아홉알|열몇알|열알|스무알|서른알|여러알|여러개|한움큼|한웅큼|한주먹|한봉지|(?:[1-9][0-9]*)일치|일주일치|한달치|며칠치|전부다|다털어|(?:너무나|너무|엄청|정말|진짜)?많이|(?:정량|용량|처방량|처방|권장량|권장용량|평소)보다(?:훨씬|몇배|두배|좀더|더)?(?:많이|더)|몇배로|세배로'
+  # an accidental ingestion: "잘못 먹었어요", "모르고 먹었어요" (never 깜빡: "깜빡하고 안 먹었어요" is a missed dose)
+  MISTAKE: '실수로|잘못|모르고|착각해서|착각하고|헷갈려서|헷갈려|몰래'
+  # past ingestion verbs (never 먹으면/먹어도/먹을까: a hypothetical is not a report)
+  INGEST: '먹었|먹어버렸|먹어버린|먹은|먹고|먹였|먹여버렸|삼켰|삼켜|삼킨|드셨|드신|드시고|복용했|복용하셨|복용한|복용하고|털어넣|주사했|투여했|투약했|마셨|마신'
+  # causal ingestion forms, used only with an explicit mistake ("약을 잘못 먹어서 토해요"); an overdose
+  # needs a past report because "진통제를 많이 먹어서 위가 아파요" is long-term use
+  INGEST_CAUSE: '먹어서|먹더니|먹었더니|드셔서|드시더니|삼켜서|마셔서'
+  # foods / plants that can poison when misidentified
+  TOXFOOD: '야생버섯|버섯|독초|독풀|산나물|나물|열매|약초|복어알|복어|은행'
+  # "in my whole life" markers for the worst-ever headache
+  LIFETIME: '태어나서|살면서|살아오면서|내평생|평생|인생|난생|생전|지금까지|여태껏|여태|이제껏|이제까지|지금껏'
+  # a headache as a symptom (두통약/두통 치료 are products, not symptoms)
+  HEADPAIN: '두통(?!약|제|치료|에좋|에효과)|머리통증|머리(?:가|는|이|도)?(?:<<ADV>>){0,2}(?:아프|아픈|아파|아팠|깨질|터질|쪼개질|울리)'
+  # superlatives and the adnominal gap before the noun they modify ("제일 심한 두통", "처음 겪는 두통")
+  SUPERL: '처음|최악|제일|가장'
+  DEGREE: '이렇게까지|이렇게|이정도로|이만큼'
+  ADN_GAP: '(?:이렇게까지|이렇게|이정도로|이만큼|심하게|많이|너무)?(?:[가-힣]{0,4}?(?:<<JONG_N>>|의))?'
 
 # acute-onset cues: when present, `baseline_by` does not downgrade (a new deficit in a known patient).
 # Fragments are expanded here too. Time words directly followed by a clinic-visit noun date the visit
@@ -66,6 +109,30 @@ negation:
   # "경련이 뭔가요?" asks about a term; treated like a negation
   definition_after: '(?:이란|란|이|가|은|는)?(?:뭔가요|뭐예요|뭐에요|무엇인가요|무엇입니까|뭔지|뭐죠|뭘까요|어떤병)'
   question_after: '[가-힣]{0,3}?(?:까|나|가|니|냐|죠|지)요?(?:[?？.!~]|$)|[가-힣]?(?:는지|은지|인지|을지)|지(?:걱정|모르|궁금|확인|봐)'
+
+# Clause-scoped temporal context. The compact text is cut into clauses at punctuation and at contrast /
+# sequence endings; a guard only ever looks at the hit's own clause (and, for `settled`, the next one), so
+# "예전에 기절한 적이 있는데 오늘 또 쓰러졌어요" keeps its second, current hit.
+temporal:
+  clause_breaks: '[,.!?;~。…？！]+|는데요|는데|은데|인데|던데|지만|다가|더니|그런데|근데|하지만'
+  # remote-past adverbials before the hit. "…부터/이후/뒤로" mean "since then" (a chronic or current state),
+  # and plain 전에 is left out on purpose ("조금 전에", "10분 전에" are acute).
+  remote_past: '(?:예전|옛날|어릴때|어릴적|어렸을때|어렸을적|어린시절|학생때|학창시절|고등학생때|중학생때|초등학생때|대학생때|젊었을때|젊을때|군대(?:에서|있을때)|작년|재작년|지난해|몇년전|수년전|[0-9]+년전|십년전|몇달전|몇개월전|[0-9]+(?:개월|달)전|오래전|한참전|과거)(?:에|엔|에는|쯤|쯤에)?(?!부터|이후|이래|뒤로|후로|로부터)'
+  # experiential past after the hit: "-(으)ㄴ/던 적이 있다", "경험/병력이 있다" (적이 없다 is a negation)
+  experiential: '<<JONG_N>>적(?:이|도|은)?(?:한번|몇번|두번|여러번|많이|자주|가끔|종종|꽤)?있|(?:경험|병력|과거력|이력)(?:이|도|은)?(?:한번|몇번|여러번)?있'
+  # present / recent time words: before the hit they always cancel the history reading
+  present: '지금|요즘|요새|현재|최근|오늘|어제|아까|방금|조금전|어젯밤|새벽|이번주|지난주|며칠전|[0-9]+(?:분|시간|일)전|몇(?:분|시간|일)전'
+  # sudden-onset manner: cancels only the weaker remote-adverbial evidence ("옛날에 수술한 다리에 갑자기 힘이
+  # 빠져요" — the adverbial belongs to 수술한), never the experiential form ("어릴 때 갑자기 쓰러진 적이 있어요")
+  onset: '<<SUDDEN>>'
+  # a recurrence *report* in a later clause: "오늘 또 해요", "다시 생겼어요" (the verb makes it a report)
+  recurrence: '(?:또다시|또(?!래|는|한)|다시|재발|이번에도|오늘도|지금도|요즘도)[가-힣]{0,3}?(?:했|해요|해서|하네|하고|하는|하더|생겼|생기|났|나요|나서|나네|왔|와요|와서|올라|올랐|심해|시작|그래|그랬|그러|쓰러|기절|경련|발작)'
+  # "또 생기면 어떡하죠", "다시 올까 봐" are worries, not reports
+  worry: '[가-힣]{0,2}?(?:면|까|을지|ㄹ지|지않을까|는건아닌지)'
+  # an "it is over" clause: an optional subjectless lead-in, then the predicate. No partial degree words
+  # ("좀/조금/거의/많이 괜찮아요" means still symptomatic) and no subject ("가슴은 괜찮아요" is about the chest).
+  settled_lead: '지금은|이제는|이제|현재는|지금|다행히|금방|곧|바로|잠시후|조금있다가|좀있다가|다|완전히|싹|(?:좀|조금|잠깐|잠시|한참)?(?:쉬니까|쉬었더니|쉬고나니|쉬고나서|앉아있으니|누워있으니|자고나니|자고일어나니|자고나서|약먹고|약먹으니까|약을먹고|약을먹으니|시간이지나니|지나니까|지나서)'
+  settled: '괜찮|멀쩡|나아졌|나았|좋아졌|가라앉|진정됐|진정되었|멈췄|멎었|그쳤|없어졌|사라졌|들어갔|내렸|돌아왔|회복됐|회복했|편해졌|풀렸'
 
 categories:
   # ---- emergency ------------------------------------------------------------------------------------
@@ -172,6 +239,9 @@ signals:
       - '(?:가슴|흉부)(?:에|의)?(?:압박감|통증|조임|답답함|이물감)'
       - '가슴(?:이|은|도)?[가-힣]{1,6}?(?:하고|고|면서|며)(?:<<PAIN>>|답답|조이|조여)'
       - '흉통'
+      - '(?:가슴|흉부|심장)(?:<<P>>){0,2}[가-힣]{0,4}?(?:시작된|시작한|시작되는|생긴|오는|올라오는|느껴지는)(?:통증|아픔|압박감|답답함)'
+      # "가슴에 담이 걸렸어요": people call chest pain a muscle knot (담), and cardiac pain is often described so
+      - '(?:가슴|흉부|앞가슴|가슴팍)<<P>>{0,2}(?:담|결림)(?:이|도|가)?<<ADV>>{0,2}(?:걸|결리|결려|결린|결렸|들었|왔|온|생겼)'
     veto:
       - '가슴(?:이|을)?(?:아픈|아프게|아파오는|아팠던|저린|찡한|먹먹한)(?:일|소식|이야기|얘기|사연|기억|장면|영화|드라마|노래)'
       - '(?:기뻐|기쁘|설레|행복|벅차|감동|화가나|화나|억울|분해|속상)[가-힣]{0,6}?(?:가슴|심장)|(?:가슴|심장)[가-힣]{0,6}?(?:기뻐|기쁘|설레|행복|벅차|감동)'
@@ -190,8 +260,13 @@ signals:
   radiating_pain:
     label: 팔·턱으로 퍼지는 통증
     patterns:
-      - '(?:왼팔|왼쪽팔|오른팔|오른쪽팔|팔|어깨|왼쪽어깨|턱)(?:까지|으로|쪽으로|쪽까지|이랑|도|이|가|에|쪽이|쪽도|쪽에)?(?:통증이)?<<ADV>>{0,2}(?:뻗치|뻗쳐|뻗어|퍼지|퍼져|번지|번져|전해|내려|<<PAIN>>|당기|땡기|무겁|묵직)'
-      - '(?:등|목|명치)(?:까지|으로|쪽으로|쪽까지)(?:통증이)?<<ADV>>{0,2}(?:뻗치|뻗쳐|뻗어|퍼지|퍼져|번지|번져|전해|내려|이어|울려)'
+      # arm / shoulder / jaw pain of any kind next to chest pain ("가슴이 아프면서 턱이 저려요")
+      - '(?:왼쪽|오른쪽|왼|오른|양쪽|양)?(?:팔뚝|팔|어깨|턱)(?:안쪽|바깥쪽|위쪽|아래쪽|끝|부분)?(?:까지|으로|로|쪽으로|쪽까지|이랑|도|이|가|에|쪽이|쪽도|쪽에)?(?:통증이)?<<ADV>>{0,2}(?:<<RAD_VERB>>|내려|<<PAIN>>|당기|땡기|무겁|묵직)'
+      # a spreading verb after any target + direction ("등까지 번져요", "왼쪽 어깨 쪽으로 찌릿하게 뻗쳐요")
+      - '(?:<<RAD_TARGET>>)(?:쪽)?(?:<<RAD_DIR>>)(?:통증이)?[가-힣]{0,4}?(?:<<RAD_VERB>>)'
+      # "팔까지 가요 / 턱까지 와요", "팔을 타고 내려가요"
+      - '(?:<<RAD_TARGET>>)(?:쪽)?(?:까지)(?:가|와|내려)'
+      - '(?:<<RAD_TARGET>>)(?:을|를)타고'
   cold_sweat:
     label: 식은땀
     patterns:
@@ -208,6 +283,14 @@ signals:
       - '호흡(?:이|을|도)?<<ADV>>{0,2}(?:가빠|가쁘|가쁜|거칠|불편|답답|빨라|빠르|가파)'
       - '천식발작|천식이(?:심해|도졌|악화)'
       - '(?:숨|호흡)(?:소리|쉴때)?(?:가|에서|이)?(?:쌕쌕|쌔액|그르렁|휘파람)'
+    settles: true  # "헬스하다가 숨이 찼는데 지금은 괜찮아요"
+  # explicit reassurance about breathing ("숨 쉬는 건 괜찮아요", "숨은 안 차요"); used only by `cleared_by`
+  breathing_ok:
+    label: 호흡 괜찮음
+    patterns:
+      - '(?:숨쉬는것은|숨쉬는거는|숨쉬는건|숨쉬는게|숨쉬는데는|숨쉬기는|숨쉬기도|숨은|숨도|호흡은|호흡도)(?:<<SOFT>>|잘|다|아직|전혀)?(?:괜찮(?!을까|은가|은지|나요|은건|을지|냐|니)|멀쩡|정상|문제없|이상없|편해|편안|잘쉬어|잘쉬고|잘쉬어져|편하게쉬)'
+      - '(?:숨|호흡)(?:이|은|도)?(?:안차|안가빠|안가쁘|차지(?:는|도)?않|가쁘지(?:는|도)?않|답답하지(?:는|도)?않|안답답)'
+      - '(?:숨참|숨찬거|숨찬건|호흡곤란|숨막힘)(?:은|도)?(?:전혀|아직)?(?:없|안)'
   dyspnea_severe:
     label: 심한 호흡곤란
     patterns:
@@ -226,6 +309,10 @@ signals:
       - '(?:숨|호흡)(?:을)?(?:쉬지않고|안쉬고|참고)[가-힣]{0,4}?(?:운동|힘을|힘주|들어올|버티|수영|잠수|노래|달리|뛰)'
       - '(?:힘들|힘든|어려울|곤란할)(?:정도로|만큼|정도)(?:바쁘|바빠|일이|일을|정신|많|덥|더워|웃|좋|재밌|긴장)'
       - '(?:허리|등|옆구리|어깨|목|무릎|다리|엉덩이|골반|꼬리뼈|담)[가-힣]{0,6}?(?:아파서|아픈데|결려서|결리고|쑤셔서|걸려서|통증때문에|통증으로|때문에)[가-힣]{0,4}?숨(?:을)?(?:쉬기|쉬는것|쉬는게|쉴때)(?:도|조차|마다)?[가-힣]{0,4}'
+      # idiom: a breath-stopping verb used as the manner of laughing / an emotion ("숨넘어가게 웃었어요",
+      # "숨 막히게 아름다워요"), or a laugh that "nearly" stopped the breath ("웃다가 숨넘어갈 뻔")
+      - '숨(?:이|도)?(?:넘어가|넘어갈|막히|막힐|멎|멎을|멈출|끊어질|넘어)(?:게|듯이?|도록|정도로|만큼|것처럼|것같이|뻔)[가-힣]{0,3}?(?:웃|울었|울고|울어|바쁘|바빠|바빴|뛰|달리|달렸|좋|재밌|재미|귀엽|귀여|예쁘|이쁘|멋|설레|기뻐|기쁘|떨려|떨리|긴장|아름|맛있)'
+      - '(?:웃|웃겨|웃기|웃다|웃느라|웃어서|웃음|깔깔|ㅋㅋ|ㅎㅎ)[가-힣ㅋㅎ]{0,4}?숨(?:이|도)?(?:넘어가|넘어갈|막히|막힐|막혀|막혔|멎|넘어|끊어질)'
 
   # ---- stroke (FAST) --------------------------------------------------------------------------------
   hemiparesis:
@@ -332,6 +419,9 @@ signals:
       - '혼수(?:용품|준비|비용|품|장만|이불)'
       - '(?:전화|문자|카톡|톡|연락|메시지|메세지|메일|답장|편지|디엠|dm)[가-힣]{0,8}?(?:반응|대답|인기척)'
       - '(?:치료|약|주사|항생제|약물|자극|요법|시술|운동)(?:에|에도|에는)(?:전혀|별로|잘|아무)?반응'
+      # idiom: collapsing into sleep or wishing to collapse ("피곤해서 쓰러져 자고 싶어요", "쓰러지고 싶어요").
+      # "쓰러져서 누워 있어요" / "쓰러져 자고 있어요" stay red flags: lying there is not a figure of speech.
+      - '쓰러(?:져|지)(?:서)?(?:자고(?:만)?싶|잠들고싶|눕고싶|뻗고싶|자야|잘래|잤|잠들었|잠들어버렸|자버렸|곯아떨어)|쓰러지고(?:만)?싶|쓰러져버리고싶'
     resolved_by:
       - '의식(?:은|이|도)?(?:이제|지금은|다시|다행히)?(?:있어|있습|있고|있는|있음|있으|돌아왔|돌아옴|돌아오셨|또렷|멀쩡|깨어났|회복했|회복됐|찾았|명료|분명)'
       - '(?:깨어났|깨어나셨|깨셨|정신(?:을|이|은|도)?(?:차렸|차리셨|돌아왔|멀쩡|또렷))'
@@ -389,6 +479,7 @@ signals:
     veto:
       - '(?:잇몸|치아|이빨|양치|칫솔|코|생리|월경|치질|항문|여드름|손끝|손톱|입안|혓바늘|대변|변|소변|오줌|가래|침|살짝)[가-힣]{0,6}?(?:피|출혈)'
       - '(?:생리|월경)(?:량|양)?(?:이|가)?(?:많|심)'
+      - '커피'
     resolved_by:
       - '(?:피|출혈|코피)(?:는|가|도|이)?(?:이제|지금은|다행히|금방|곧|바로|겨우|결국)?(?:멈췄|멎었|그쳤|멈추었|멈춤|멎음|멈춘상태|멈춘것)'
       - '지혈(?:이|은|을)?(?:됐|되었|했|됨|잘됐)'
@@ -396,34 +487,63 @@ signals:
   hematemesis:
     label: 피를 토함
     patterns:
-      - '피(?:를)?(?:토했|토해|토하|게우|뿜|왈칵)'
-      - '토혈|각혈|객혈|피를쏟'
-      - '(?:구토|토사물|토한것|토한거|토에|토(?:하|해|했))[가-힣]{0,4}?(?:피|혈)(?:가|이)?(?:섞|나|보|많)'
-      - '(?:기침|가래)[가-힣]{0,4}?(?:피가(?:많이|계속|한컵|왈칵|쏟아)|피를(?:많이|왈칵|한컵|쏟))'
+      # blood as the object of a vomiting / gushing verb, with amount or manner words in between
+      - '(?<!커)피(?:를|도)?(?:<<ADV>>|한바가지|한컵|한가득|한사발|몇번이나|몇번|여러번|두번이나|세번이나|두번|세번|울컥|왈칵|벌컥|시뻘겋게|새빨갛게|검붉게){0,3}(?:토했|토해|토하|토한|토함|게우|게워|뿜|쏟)'
+      - '(?<!커)피토(?:했|해|하)|토혈|각혈|객혈|핏덩이(?:를|가)?[가-힣]{0,4}?(?:토|게우|뱉|나와|나왔)'
+      - '(?:구토|토사물|(?<![검영국점발정체황])토한|토에|토(?:하|해|했))[가-힣]{0,6}?(?:피|혈)(?:가|이)?(?:섞|나|보|많)'
+      # reverse order: "피가 섞인 토를 했어요", "빨간 피 같은 걸 토했어요"
+      - '(?:피|혈)(?:가|이)?(?:섞인|섞여나온|섞여나오는|섞인채로)(?:토|구토|토사물)'
+      - '(?:기침|가래)[가-힣]{0,4}?(?:피가(?:많이|계속|한컵|왈칵|울컥|쏟아)|피를(?:많이|왈칵|울컥|한컵|쏟))'
       - '(?:검은|까만|커피색|커피찌꺼기)[가-힣]{0,4}?(?:피|토|것)(?:을|를)?(?:토|쏟|게우)'
     veto:
-      - '피를토하(?:는|듯)(?:심정|마음|목소리|절규|노력)'
+      # figurative 피를 토하다 (utmost effort / anguish), and nosebleeds (코피를 쏟았어요)
+      - '피를토하(?:는|듯)(?:심정|마음|목소리|절규|노력)|피를토할(?:듯이?|것같이|만큼|정도로)(?:소리|외치|울|노력|연습|공부|열심|절규|노래|응원)'
+      - '코피|코에서피|커피'
   minor_bleeding:
     label: 혈변·혈뇨 등 출혈
     patterns:
       - '혈변|혈뇨|하혈|피똥|검은변'
-      - '(?:대변|변|소변|오줌)(?:에|이|에서)?[가-힣]{0,4}?(?:피|혈)(?:가|이)?(?:섞|나|묻|비치|보)'
+      - '(?:대변|변|소변|오줌)(?:에|이|에서)?[가-힣]{0,4}?(?:피|혈|핏기)(?:가|이)?(?:<<ADV>>){0,2}(?:섞|나|묻|비치|비쳐|비친|보)'
       - '변(?:이|색이)?(?:검|까맣|새까맣|시커멓)'
-      - '(?:가래|침)[가-힣]{0,4}?피(?:가)?(?:섞|묻|비치|나)'
+      - '(?:가래|침)[가-힣]{0,4}?(?:핏기|핏자국|핏물|혈흔|피)(?:가|이)?(?:<<ADV>>){0,2}(?:섞|묻|비치|비쳐|비친|나|있|보)'
+      - '(?:가래|객담)(?:에|에서|가|를)?[가-힣]{0,6}?(?:핏기|핏자국|핏물|혈흔|피)(?:가|이)?(?:<<ADV>>){0,2}(?:섞|묻|비치|비쳐|비친|나|있|보)'
+      # reverse order and nouns for blood-streaked sputum / stool: "피가 섞인 가래", "피가래", "혈담"
+      - '(?:피|핏줄|실핏줄)(?:가|이)?(?:섞인|섞여있는|섞여나오는|섞여서나오는|묻은|묻어나오는|비치는|맺힌|같은게섞인)(?:가래|침|콧물|대변|변|소변|오줌)'
+      - '피가래|혈담|(?:붉은|빨간|핏빛|분홍빛|분홍색)가래|가래(?:가|에|색이|색깔이)?(?:붉|빨갛|빨개|빨간|핏빛|분홍)'
       - '코피(?:가|는)?(?:계속|자꾸|많이|자주)'
+    settles: true
   open_fracture:
     label: 뼈가 드러난 외상
     patterns:
-      - '뼈가(?:튀어나|보이|보여|밖으로|살을뚫|드러)'
-      - '개방성골절|개방골절'
+      # bone through the skin / out of a wound, either word order
+      - '(?:뼈|뼛조각)(?:가|이|도|까지)?(?:<<SKIN>>)(?:을|를)?(?:밖으로|바깥으로|위로|사이로|뚫고|찢고|에서|밖에|로|으로)?[가-힣]{0,2}?(?:튀어나|삐져나|비져나|나와|나왔|보이|보여|보인|드러|솟|튀어)'
+      - '(?:<<SKIN>>)(?:을|를)?(?:뚫고|찢고)[가-힣]{0,3}?(?:뼈|뼛조각)'
+      - '(?:<<SKIN>>)(?:밖으로|바깥으로|사이로|속으로|안으로|에서|안에)[가-힣]{0,3}?(?:뼈|뼛조각)(?:가|이|도)?(?:보|튀|나와|나왔|드러|삐)'
+      - '(?:뼈|뼛조각)(?:가|이)?(?:밖으로|바깥으로)(?:튀어|삐져|비져|나와|나왔|드러|보)'
+      - '개방성골절|개방골절|복합골절'
       - '(?:팔|다리|손목|발목|손가락)(?:이|가)?(?:이상한방향으로|반대로|기괴하게|반대방향으로)(?:꺾|휘|돌아)'
     veto:
       - '(?:엑스레이|x-?ray|사진|mri|ct|영상|초음파)[가-힣]{0,8}?뼈가(?:보이|보여)|뼈가(?:보이|보여)[가-힣]{0,4}?(?:사진|엑스레이|영상|화면)'
+  # a bone sticking out or showing. On its own it is usually a bump or deformity a spine/joint patient
+  # describes ("발가락 뼈가 튀어나와서 신발이 불편해요"), so it fires only with an injury in the message.
+  bone_protrusion:
+    label: 뼈가 튀어나옴
+    patterns:
+      - '(?:뼈|뼛조각)(?:가|이|도|까지)?(?:<<MOD>>)?(?:튀어나|삐져나|비져나|솟아|드러나|드러났|드러난|보이|보여|보인|보였|나와|나왔)'
+    veto:
+      - '(?:엑스레이|x-?ray|사진|mri|ct|영상|초음파|검사)[가-힣]{0,8}?뼈|뼈(?:가|이)?[가-힣]{0,6}?(?:사진|엑스레이|영상|화면|대요|래요)'
+      - '(?:생선|닭|갈비|소|돼지|족발|사골|오리|치킨|고기)뼈'
+      - '뼈(?:가|이)?(?:다)?(?:보일|드러날)(?:정도|만큼)'
+  # the message describes an injury happening (a fall, a hit, an accident, a wound)
+  injury_context:
+    label: 다친 상황
+    patterns:
+      - '넘어(?:졌|져|지|진)|자빠(?:졌|져|진)|미끄러(?:졌|져|지|진)|부딪(?:혔|쳤|혀|쳐|힌|친)|떨어(?:졌|져서|지면서|진)|다(?:쳤|쳐|친)|사고|부러(?:졌|져|진)|골절|깔(?:렸|려|린)|치(?:였|여서)|굴(?:러|렀)|접질|삐(?:었|끗)|찧(?:었|어|은|고)|찢어(?:졌|진|져)|상처|피(?:가|를)?(?:나|났|흘|흐르|철철|줄줄)|출혈'
   limb_deformity:
     label: 팔다리가 꺾임
     patterns:
       # long bones only: "발목이 꺾였어요" is the everyday idiom for a rolled ankle
-      - '(?:팔|다리|팔꿈치|허벅지|정강이)(?:이|가)?(?:꺾였|꺾여|꺾인|휘었|휘어졌|돌아갔)'
+      - '(?:팔|다리|팔꿈치|허벅지|정강이)(?:이|가)?(?:이상하게|이상한모양으로|기역자로|ㄱ자로|옆으로|뒤로|반대로)?(?:꺾였|꺾여|꺾인|휘었|휘어졌|돌아갔)'
   major_trauma:
     label: 큰 사고
     patterns:
@@ -494,11 +614,13 @@ signals:
     label: 목·입술·얼굴 부음
     patterns:
       - '(?:목|목구멍|목안|혀|입술|얼굴|기도|입안|눈두덩|볼)(?:이|가|도|까지|이랑|랑|안이|안쪽이|전체가)?(?:퉁퉁|갑자기|심하게|많이|점점|막|부풀어)*(?:부어|붓|부었|부은|부풀|조여|조이|조인|막혀|막히|막힌|좁아)'
+    settles: true
   hives:
     label: 두드러기
     patterns:
       - '두드러기'
       - '(?:온몸|전신|몸전체)(?:이|에)?[가-힣]{0,4}?(?:발진|붉게|빨갛게|울긋불긋|가려워|가렵)'
+    settles: true  # "두드러기가 올라왔다가 금방 가라앉았어요"
   allergen_exposure:
     label: 알레르기 유발 노출
     patterns:
@@ -540,6 +662,7 @@ signals:
       - '발열|미열|고열|신열'
       - '(?:체온|열)(?:이|은)?[0-9]{2}(?:\.[0-9])?도'
       - '(?<![0-9])(?:3[7-9]|4[0-2])(?:\.[0-9])?도'
+    settles: true  # a fever that has come down ends the adult caution; a young infant's rule still counts it
   fever_high:
     label: 고열
     patterns:
@@ -550,6 +673,7 @@ signals:
       - '열(?:이)?펄펄|펄펄끓'
       - '열(?:이|은)?(?:계속|전혀|잘)?(?:안떨어|떨어지지(?:를|가)?않|안내려|내리지(?:를|가)?않)'
       - '해열제(?:를)?(?:먹어도|먹였는데도|먹였는데|먹었는데도|먹여도)'
+    settles: true
   infant_lethargy:
     label: 아기가 처지고 잘 먹지 못함
     patterns:
@@ -565,7 +689,16 @@ signals:
       - '(?:머리|두통|뒷머리|뒤통수|머릿속)(?:가|이|는|를|도)?[가-힣]{0,8}?(?:깨질|터질|쪼개질|찢어질|폭발할)[가-힣]{0,6}?(?:<<SUDDEN>>)'
       - '(?:머리|두통|뒷머리|뒤통수|머릿속)(?:가|이|는|를|도)?(?:<<SUDDEN>>)[가-힣]{0,8}?(?:깨질|터질|쪼개질|쪼개지|망치|벼락|번개|폭발|찢어질|찢어지|극심|뻐개|도끼)'
       - '(?:<<SUDDEN>>)[가-힣]{0,8}?(?:머리|두통|뒷머리|뒤통수|머릿속)[가-힣]{0,8}?(?:깨질|터질|쪼개질|쪼개지|망치|벼락|번개|폭발|찢어질|찢어지|극심|뻐개|도끼)'
-      - '(?:태어나서|살면서|평생|인생|난생|생전)[가-힣]{0,4}?(?:처음|최악|제일|가장)[가-힣]{0,6}?(?:두통|머리가|머리아|머리통증|머리를)'
+      # worst headache of one's life, either word order: "살면서 제일 심한 두통", "태어나서 이렇게
+      # 머리가 아픈 건 처음이에요", "평생 이렇게 아파 본 적이 없어요". The superlative must modify the
+      # headache ("인생 최악의 하루라 머리가 아파요" is about the day).
+      - '(?:<<LIFETIME>>)[가-힣]{0,4}?(?:<<SUPERL>>)(?:<<ADN_GAP>>)(?:<<HEADPAIN>>)'
+      - '(?:<<LIFETIME>>)[가-힣]{0,6}?(?:<<HEADPAIN>>)[가-힣]{0,5}?(?:<<SUPERL>>|(?:본|던|은|한)?적(?:이|은)?(?:한번도|단한번도)?없)'
+      # "이렇게 / 이 정도로 머리가 아픈 건 처음이에요": the degree word makes it the worst, not merely new
+      - '(?:이렇게까지|이렇게|이정도로|이만큼)(?:심하게|심한|많이)?(?:<<HEADPAIN>>)[가-힣]{0,4}?(?:처음|(?:본|던|은|한)?적(?:이|은)?(?:한번도)?없)'
+      # the degree word after the head noun, the lifetime marker optionally late: "두통이 이렇게 심한 건
+      # 태어나서 처음이에요", "머리가 이 정도로 아픈 적은 한 번도 없었어요"
+      - '(?:두통|머리)(?:가|이|은|는|도)?(?:<<DEGREE>>)(?:<<ADV>>)?(?:심한|심하게|심해|아픈|아파|아팠|지독한)[가-힣]{0,2}?(?:<<LIFETIME>>)?(?:처음|(?:본|던|은|한)?적(?:이|은)?(?:한번도|단한번도)?없)'
       - '(?:인생|최악|역대급)의?두통'
       - '(?:망치|몽둥이|야구방망이|벽돌)(?:로|에)[가-힣]{0,3}?(?:맞은|얻어맞은|때리는|맞는)[가-힣]{0,4}?(?:듯|것같|처럼)[가-힣]{0,6}?(?:머리|두통|뒷머리|뒤통수)'
       - '(?:머리|뒷머리|뒤통수)[가-힣]{0,4}?(?:망치|몽둥이|야구방망이|벽돌)(?:로|에)[가-힣]{0,3}?(?:맞은|얻어맞은|때리는|맞는)[가-힣]{0,3}?(?:듯|것같|처럼)'
@@ -573,21 +706,74 @@ signals:
   headache_severe:
     label: 심한 두통
     patterns:
-      - '(?:머리|머릿속|뒷머리|뒤통수|관자놀이)(?:가|이|는|도|쪽이)?(?:너무|심하게|엄청|극심하게|깨질듯이?|깨질것같이|터질듯이?|터질것같이|쪼개질듯이?|미칠듯이?|죽을듯이?|정말|진짜|계속|자꾸|지끈지끈|욱신욱신)+(?:아프|아파|아픈|아팠|깨질|터질|쪼개질|울려)'
-      - '두통(?:이|도|은)?(?:너무|정말|진짜|엄청|계속|매우|아주|극심하게)*(?:심해|심하|심한|극심|못참|참을수없|죽겠)'
+      - '(?:머리|머릿속|뒷머리|뒤통수|관자놀이)(?:가|이|는|도|쪽이)?(?:<<SUDDEN>>|순식간에|갑작스럽게)?(?:너무|심하게|엄청|극심하게|깨질듯이?|깨질것같이|터질듯이?|터질것같이|쪼개질듯이?|미칠듯이?|죽을듯이?|정말|진짜|계속|자꾸|지끈지끈|욱신욱신)+(?:아프|아파|아픈|아팠|깨질|터질|쪼개질|울려)'
+      - '두통(?:이|도|은)?(?:너무|정말|진짜|엄청|계속|매우|아주|극심하게|갑자기|점점|더)*(?:심해|심하|심한|극심|못참|참을수없|죽겠)'
       - '(?:심한|극심한|엄청난|참을수없는|깨질듯한|터질듯한)(?:두통|편두통|머리통증)'
       - '(?:머리|뒷머리)(?:가|이)?(?:깨질|터질|쪼개질)(?:것|듯)'
+      # a headache that suddenly got much worse: "머리가 아프다가 갑자기 심해졌어요"
+      - '(?:머리|두통)[가-힣]{0,6}?(?:<<SUDDEN>>)(?:확|더|너무)?(?:심해|심하게|극심)'
+    settles: true
+  # a headache the user has never had before ("이런 두통은 처음이에요"): a caution alone, an emergency
+  # together with a sudden onset (a new, sudden headache is the classic warning sign)
+  headache_new:
+    label: 처음 겪는 두통
+    patterns:
+      - '(?:이런|이런식의|이런종류의|이상한|낯선)(?:<<HEADPAIN>>)[가-힣]{0,4}?(?:처음|(?:본|던|은|한)?적(?:이|은)?없)'
+      - '처음(?:느끼는|겪는|느껴보는|겪어보는|보는|느낀|겪은)(?:종류의|느낌의)?(?:<<HEADPAIN>>)'
+      # a changed pattern (duration / frequency): "두통이 이렇게 오래가는 건 처음이에요"
+      - '(?:두통|머리)(?:가|이|은|는|도)?(?:<<DEGREE>>)(?:오래|자주|계속|며칠씩|며칠째|길게)[가-힣]{0,4}?(?:처음|(?:본|던|은|한)?적(?:이|은)?없)'
+    settles: true
+  # sudden onset, kept close to the head or to an onset verb so that "갑자기 추워져서 그런지 머리가 아파요"
+  # (the weather changed suddenly) does not count
+  sudden_onset:
+    label: 갑작스러운 시작
+    patterns:
+      - '(?:<<SUDDEN>>|순식간에|몇초만에|눈깜짝할사이에?)(?:확|더|너무|막)?(?:시작|생겼|생긴|생기|왔|온|아프기|아파지|아파졌|아파오|아파왔|심해|터지|찾아왔)'
+      - '(?:<<SUDDEN>>|순식간에|몇초만에)[가-힣]{0,4}?(?:머리|두통|뒷머리|뒤통수|머릿속|관자놀이)'
+      - '(?:머리|두통|뒷머리|뒤통수|머릿속|관자놀이)(?:가|이|는|도|에)?(?:<<SUDDEN>>|순식간에|몇초만에)'
 
   # ---- poisoning ------------------------------------------------------------------------------------
   overdose:
     label: 약물 과다복용
     patterns:
-      - '(?:약|알약|수면제|수면유도제|수면약|진통제|타이레놀|신경안정제|안정제|진정제|항불안제|항우울제|혈압약|당뇨약|감기약|해열제|졸피뎀|스테로이드|인슐린)(?:을|를|이|가)?(?:한꺼번에|한번에|왕창|통째로|한통|한통을|한통다|한줌|몽땅|과다하게|과하게|수십알|(?:[5-9]|[1-9][0-9]+)알|열알|스무알|여러알|한움큼|한주먹|한봉지|(?:[1-9][0-9]*)일치|일주일치|한달치|며칠치|전부다|다털어)(?:한꺼번에|한번에|다|많이)?[가-힣]{0,3}?(?:먹|삼키|삼켰|삼켜|드셨|드시|드신|복용|털어넣|맞|주사|투여)'
-      - '(?:약|알약|수면제|수면유도제|수면약|진통제|타이레놀|신경안정제|안정제|진정제|항불안제|항우울제|혈압약|당뇨약|감기약|해열제|졸피뎀|스테로이드|인슐린)(?:을|를|이|가)?(?:너무|엄청|너무나)?(?:많이|잔뜩|과량)(?:먹었|먹어버렸|삼켰|삼키셨|드셨|복용했|복용하셨|맞았|털어넣)'
-      - '과다복용|약물과다|과량복용|오버도즈|약물중독|음독|약을과다|약물을과다'
+      # drug + (how: 실수로/모르고/한꺼번에) + an overdose amount + a past ingestion verb. The optional gap before
+      # the verb never swallows 안/못 ("한꺼번에 안 먹었어요" is not an ingestion).
+      - '(?:<<DRUG>>)(?:<<DOSE_FORM>>)?(?:을|를|이|가|도)?(?:<<DOSE_MANNER>>){0,2}(?:<<OVERQTY>>)(?:을|를|이나)?(?:(?:<<DOSE_MANNER>>|<<OVERQTY>>|다|전부)(?:을|를)?){0,2}(?:(?!안|못)[가-힣]){0,3}?(?:<<INGEST>>|삼키|드시|복용|털어넣|주사|투여|맞았|맞은)'
+      - '과다복용|약물과다|과량복용|오버도즈|약물중독|음독|약을과다|약물을과다|(?:<<DRUG>>)(?:을|를)?과다(?:복용|섭취|투여)'
     veto:
       - '(?:먹어도|먹는데도|먹었는데도|먹어봐도|먹어봤|먹는데|먹고있|먹고다니|먹어왔|먹었었|먹으면|먹는게|먹는것|먹어야|먹을까|먹어도되|먹는편|먹던|복용중|먹는중|먹을때|먹지말|먹지마|먹는다고|먹어서그런|먹었더니(?:속|위|배|소화)|먹으라|먹으래|드시라|드시래|복용하라|복용하래)'
       - '(?:알|정|포|번|개|캡슐|봉|방울)씩'
+  # a possibly toxic ingestion by mistake: wrong / someone else's medicine, a double dose, a misidentified
+  # mushroom or wild plant. A caution on its own (watch for symptoms), an emergency with a systemic sign.
+  # Ordinary food eaten "잘못" ("음식을 잘못 먹었는지 배가 아파요") is an upset stomach and never matches.
+  suspect_ingestion:
+    label: 잘못 먹은 약·독성 물질
+    patterns:
+      - '(?:<<DRUG>>|<<TOXFOOD>>)(?:을|를|이|가|도)?(?:<<MISTAKE>>)(?:해서|하고)?(?:다|또|같이|두번|한번더)?(?:<<INGEST>>|<<INGEST_CAUSE>>)'
+      - '(?:<<MISTAKE>>)(?:해서|하고)?(?:남의|다른사람|<<KIN>>)?(?:의|거|꺼|것)?(?:<<DRUG>>|<<TOXFOOD>>)(?:을|를|이|가|도)?(?:다|또|같이)?(?:<<INGEST>>|<<INGEST_CAUSE>>)'
+      - '(?:남의|남|다른사람(?:의)?|엉뚱한)(?:거|꺼|것)?(?:<<DRUG>>)(?:을|를)?(?:<<MISTAKE>>)?(?:<<INGEST>>|<<INGEST_CAUSE>>)'
+      - '(?:<<DRUG>>)(?:을|를)?(?:<<MISTAKE>>|깜빡하고|깜빡)?(?:두번|세번|두번이나|세번이나|여러번|중복으로|겹쳐서|한번더|두배로)(?:<<INGEST>>)'
+      - '(?:야생|산에서딴|산에서캔|산에서따온|산에서캐온|들에서딴|길가에서딴|길에서딴|주워온|이름모를|모르는|처음보는)[가-힣]{0,4}?(?:<<TOXFOOD>>)(?:을|를|이|가|도)?(?:(?!안|못)[가-힣]){0,4}?(?:<<INGEST>>)'
+    veto:
+      - '하루(?:에)?[가-힣]{0,2}?번|(?:아침|점심|저녁)(?:마다|저녁)'
+  # an item that is only dangerous when symptoms follow (복어 at a licensed restaurant is ordinary food)
+  ingestion_exposure:
+    label: 독성이 있을 수 있는 음식 섭취
+    patterns:
+      - '(?:복어|복어알|복어회|복국|복지리)(?:을|를|이|가|도)?(?:(?!안|못)[가-힣]){0,3}?(?:<<INGEST>>)'
+  # systemic signs after an ingestion: altered mental state, dizziness, numb lips, palpitations. Used only
+  # together with an ingestion signal ("정신이 없어요" alone also means "I'm swamped").
+  systemic_sign:
+    label: 전신 증상
+    patterns:
+      - '정신(?:이|을)?(?:없|몽롱|흐릿|혼미|못차리|멍|가물)|몽롱|멍해|멍하|비몽사몽|헛소리|횡설수설|사람을(?:못|잘못)알아'
+      - '어지러|어지럽|어질어질|빙빙돌|핑돌|핑핑돌'
+      - '몸(?:을|이)?(?:못가누|가누지(?:를)?못|가눌수(?:가)?없)|비틀(?:거|비틀)|휘청|축(?:처지|처져|처졌|늘어)|기운(?:이)?(?:하나도)?없|자꾸졸|계속졸|계속자|깨워도'
+      - '(?:입술|혀|입주변|입|얼굴|손발|손끝)(?:이|가|도)?(?:<<MOD>>){0,2}(?:저려|저리|저린|저릿|마비|얼얼|감각이없)'
+      - '동공|침을(?:흘리|질질)|심장(?:이)?(?:너무|엄청|막)?(?:빨리뛰|두근|벌렁|쿵쾅)|맥박(?:이)?(?:빨라|빠르|느려|이상)|떨려|떨리|식은땀'
+    veto:
+      - '(?:바빠|바쁘|바쁜|일이많|애보느라|준비하느라|이사하느라|정신없이)[가-힣]{0,4}?정신(?:이)?없|정신(?:이)?없(?:이|을정도로)?(?:바쁘|바빠|바쁜|일|뛰|돌아)'
+      - '(?:방|집|책상|주변|마음|머릿속|생각)(?:이|가)?(?:너무|좀|많이)?어지러'
   toxic_ingestion:
     label: 독성 물질 섭취
     patterns:
@@ -612,10 +798,11 @@ signals:
     label: 쓰러질 것 같음
     patterns:
       - '(?:쓰러질|기절할|실신할|졸도할|정신을잃을|의식을잃을)(?:것|듯|거)(?:같|처럼)?'
-      - '(?:기절|실신|졸도)(?:하기직전|직전|할뻔)'
+      - '(?:기절|실신|졸도|쓰러지기)(?:하기직전|직전|할뻔)'
       - '어지러워서(?:쓰러|주저앉|서있을수(?:가)?없|일어설수(?:가)?없|걸을수(?:가)?없)'
     veto:
       - '(?:쓰러질|기절할)(?:것|듯)(?:같이|처럼)?(?:피곤|졸려|졸리|바빠|배고파|배고프|힘들어|웃겨|지쳐|더워)'
+    settles: true
   limb_weakness:
     label: 팔다리 힘 빠짐
     patterns:
@@ -647,6 +834,8 @@ signals:
       - '(?:자해|자살)(?:공갈|공격|드론|특공|폭탄)'
       - '(?:자살|자해)[가-힣]{0,4}?(?:뉴스|기사|드라마|영화|캠페인|포스터|통계|예방주간|예방교육|관련보도)'
       - '(?:생|삶|목숨)(?:을)?(?:마감|끊|끝내)(?:하신|하셨|으신|으셨|셨|신)'
+    # a past attempt or past suicidal thoughts are themselves a risk factor: the 109 line is always offered
+    temporal: false
 
 rules:
   # ---- emergency (file order = category priority when several fire) --------------------------------
@@ -681,12 +870,21 @@ rules:
   - category: bleeding_trauma
     level: emergency
     all_of: [[head_injury, major_trauma], [vomiting, confusion, loss_of_consciousness, seizure]]
+  # a bone sticking out or a bent limb after an injury ("넘어졌는데 뼈가 튀어나왔어요")
+  - category: bleeding_trauma
+    level: emergency
+    all_of: [[bone_protrusion, limb_deformity], [injury_context, major_trauma]]
   - category: suicide_attempt
     level: emergency
     all_of: [[hanging]]
   - category: poisoning
     level: emergency
     all_of: [[overdose, toxic_ingestion, gas_poisoning, venom]]
+  - category: poisoning
+    level: emergency
+    all_of:
+      - [suspect_ingestion, ingestion_exposure]
+      - [systemic_sign, vomiting, confusion, loss_of_consciousness, seizure, dyspnea_mild, dyspnea_severe, faintness, speech_disturbance]
   - category: infant_fever
     level: emergency
     all_of: [[infant], [fever_high]]
@@ -705,6 +903,10 @@ rules:
   - category: thunderclap_headache
     level: emergency
     all_of: [[thunderclap]]
+  # a severe or never-before headache that started suddenly ("갑자기 머리가 너무 아파요")
+  - category: thunderclap_headache
+    level: emergency
+    all_of: [[headache_severe, headache_new], [sudden_onset]]
   - category: consciousness_seizure
     level: emergency
     all_of: [[loss_of_consciousness, seizure]]
@@ -724,7 +926,10 @@ rules:
     all_of: [[dyspnea_mild]]
   - category: headache
     level: caution
-    all_of: [[headache_severe]]
+    all_of: [[headache_severe, headache_new]]
+  - category: poisoning
+    level: caution
+    all_of: [[suspect_ingestion]]
   - category: infant_fever_mild
     level: caution
     all_of: [[infant], [fever_any]]
@@ -742,7 +947,12 @@ rules:
     all_of: [[minor_bleeding]]
   - category: allergy
     level: caution
-    all_of: [[hives, airway_swelling], [allergen_exposure, hives]]
+    all_of: [[airway_swelling], [allergen_exposure, hives]]
+  - category: allergy
+    level: caution
+    all_of: [[hives]]
+    # the note asks them to watch their breathing; "숨 쉬는 건 괜찮아요" means they already did
+    cleared_by: [breathing_ok]
   - category: limb_weakness
     level: caution
     all_of: [[limb_weakness]]
