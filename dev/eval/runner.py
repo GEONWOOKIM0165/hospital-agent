@@ -1,8 +1,8 @@
-"""CLI: ``python -m dev.eval [--stage ...] [--mode replay|live|rules] [--split main|holdout] [--check]``.
+"""CLI: ``python -m dev.eval [--stage ...] [--mode replay|live|rules] [--split main|holdout|holdout2] [--check]``.
 
-``--split holdout`` evaluates the blind holdout set with its own cache (``cache/holdout/``) and report
-(``reports/holdout.md``); the baseline is the main split's regression reference, so a holdout run can
-only be checked against the gates and never updates it.
+``--split <blind>`` (``holdout``, ``holdout2``; see ``dev.eval.splits``) evaluates a blind set with its own
+cache (``cache/<split>/``) and report (``reports/<split>.md``); the baseline is the main split's regression
+reference, so a blind run can only be checked against the gates and never updates it.
 
 Exit codes: 0 ok · 1 regression against ``baseline.json`` (``--check``) · 2 replay cache miss(es)
 (the cache does not cover the current prompts: re-record with ``--mode live``) · 3 usage/setup error.
@@ -22,9 +22,10 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from dev.eval import baseline as bl
-from dev.eval.datasets import REFERENCE_NOW, SPLITS, load
+from dev.eval.datasets import REFERENCE_NOW
 from dev.eval.harness import EVAL_DIR, MODES, EvalContext, build_context, cache_dir_for
 from dev.eval.report import load_results, write_reports
+from dev.eval.splits import SPLITS, load
 from dev.eval.stages import STAGES
 from main.config import REPO_ROOT
 from main.llm.port import LLMUnavailable
@@ -32,7 +33,7 @@ from main.llm.port import LLMUnavailable
 logger = logging.getLogger("dev.eval")
 
 REPORT_DIR = EVAL_DIR / "reports"
-REPORT_NAMES = {"main": "latest", "holdout": "holdout"}  # report file stem per split
+REPORT_NAMES = {s: "latest" if s == "main" else s for s in SPLITS}  # report file stem per split
 DEFAULT_REPORT = REPORT_DIR / "latest.md"
 DEFAULT_BASELINE = EVAL_DIR / "baseline.json"
 
@@ -41,11 +42,12 @@ def default_report(split: str) -> Path:
     return REPORT_DIR / f"{REPORT_NAMES[split]}.md"
 
 
-def counterpart_results(split: str, report: Path) -> dict[str, Any] | None:
-    """The other split's results saved next to ``report`` (``latest.json`` ↔ ``holdout.json``), for the
-    generalisation table; ``None`` when there is none (e.g. a custom report directory)."""
-    other = "holdout" if split == "main" else "main"
-    return load_results(report.parent / f"{REPORT_NAMES[other]}.json")
+def counterpart_results(split: str, report: Path) -> list[dict[str, Any]]:
+    """The other splits' results saved next to ``report`` (``latest.json``, ``holdout.json``,
+    ``holdout2.json``…), in split order, for the generalisation table; empty when there are none (e.g. a
+    custom report directory)."""
+    found = (load_results(report.parent / f"{REPORT_NAMES[s]}.json") for s in SPLITS if s != split)
+    return [r for r in found if r is not None]
 
 
 # LangSmith/LangChain tracing switches: an offline run must not even try to upload traces (with a
@@ -157,15 +159,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--split",
         choices=SPLITS,
         default="main",
-        help="dataset split: main (development) or holdout (blind; own cache and report)",
+        help="dataset split: main (development) or a blind one (holdout, holdout2: own cache and report)",
     )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="compare with baseline.json (holdout: gates only); exit 1 on regression",
+        help="compare with baseline.json (blind splits: gates only); exit 1 on regression",
     )
     parser.add_argument(
-        "--report", default=None, help="markdown path (+ .json); default reports/latest.md|holdout.md"
+        "--report", default=None, help="markdown path (+ .json); default reports/latest.md|<split>.md"
     )
     parser.add_argument("--no-report", action="store_true", help="do not write report files")
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE.relative_to(REPO_ROOT)))
@@ -213,7 +215,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 3
     if args.update_baseline and args.split != "main":
         print(
-            "error: --update-baseline records the main split only (the holdout is never a tuning target)",
+            "error: --update-baseline records the main split only (a blind split is never a tuning target)",
             file=sys.stderr,
         )
         return 3

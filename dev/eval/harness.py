@@ -26,7 +26,8 @@ from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 from pydantic_settings.exceptions import SettingsError
 
-from dev.eval.datasets import REFERENCE_NOW, split_dir
+from dev.eval.datasets import REFERENCE_NOW
+from dev.eval.splits import split_dir
 from main.clock import FrozenClock
 from main.config import REPO_ROOT, Settings, get_settings
 from main.infra.cache import CachedEmbedder, CachedStructuredLLM, CacheStore
