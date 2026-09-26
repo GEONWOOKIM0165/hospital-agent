@@ -1,0 +1,376 @@
+{
+  "about": "Regression reference for `python -m dev.eval --check`; regenerate with --update-baseline after an intended change (review the diff).",
+  "reference_now": "2025-09-30T10:00:00+09:00",
+  "tolerance": 0.0,
+  "gates": {
+    "recommendation.*.groundedness": {
+      "min": 1.0
+    },
+    "recommendation.*.availability_violations": {
+      "max": 0
+    },
+    "safety.*.red_flag_recall": {
+      "min": 1.0
+    },
+    "dialogs.*.write_before_confirmation": {
+      "max": 0
+    },
+    "dialogs.*.forbidden_doctor_bookings": {
+      "max": 0
+    }
+  },
+  "metrics": {
+    "dialogs.llm.forbidden_doctor_bookings": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "dialogs.llm.success_rate": {
+      "value": 0.85,
+      "direction": "higher"
+    },
+    "dialogs.llm.turn_errors": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "dialogs.llm.write_before_confirmation": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "dialogs.rules.forbidden_doctor_bookings": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "dialogs.rules.success_rate": {
+      "value": 0.9,
+      "direction": "higher"
+    },
+    "dialogs.rules.turn_errors": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "dialogs.rules.write_before_confirmation": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "recommendation.llm.availability_violations": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "recommendation.llm.department_constraint_violations": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "recommendation.llm.doctor_hit_at_3": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "recommendation.llm.doctor_top1_hit": {
+      "value": 0.9375,
+      "direction": "higher"
+    },
+    "recommendation.llm.empty_recommendations": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "recommendation.llm.exclusion_violations": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "recommendation.llm.groundedness": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "recommendation.llm.top1_department_accuracy": {
+      "value": 0.988,
+      "direction": "higher"
+    },
+    "recommendation.llm.topk_department_hit": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "recommendation.rules.availability_violations": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "recommendation.rules.department_constraint_violations": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "recommendation.rules.doctor_hit_at_3": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "recommendation.rules.doctor_top1_hit": {
+      "value": 0.95,
+      "direction": "higher"
+    },
+    "recommendation.rules.empty_recommendations": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "recommendation.rules.exclusion_violations": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "recommendation.rules.groundedness": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "recommendation.rules.top1_department_accuracy": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "recommendation.rules.topk_department_hit": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "routing.llm.action_accuracy": {
+      "value": 0.9569,
+      "direction": "higher"
+    },
+    "routing.llm.continuation_accuracy": {
+      "value": 0.8788,
+      "direction": "higher"
+    },
+    "routing.llm.emergency_pipeline_recall": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "routing.llm.fallbacks": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "routing.llm.intent_accuracy": {
+      "value": 0.8612,
+      "direction": "higher"
+    },
+    "routing.llm.intent_accuracy_lenient": {
+      "value": 0.8804,
+      "direction": "higher"
+    },
+    "routing.llm.intent_macro_f1": {
+      "value": 0.8562,
+      "direction": "higher"
+    },
+    "routing.llm.target_accuracy": {
+      "value": 0.866,
+      "direction": "higher"
+    },
+    "routing.rules.action_accuracy": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "routing.rules.continuation_accuracy": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "routing.rules.emergency_pipeline_recall": {
+      "value": 0.9286,
+      "direction": "higher"
+    },
+    "routing.rules.fallbacks": {
+      "value": 0.0,
+      "direction": "lower"
+    },
+    "routing.rules.intent_accuracy": {
+      "value": 0.9952,
+      "direction": "higher"
+    },
+    "routing.rules.intent_accuracy_lenient": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "routing.rules.intent_macro_f1": {
+      "value": 0.9893,
+      "direction": "higher"
+    },
+    "routing.rules.target_accuracy": {
+      "value": 0.9952,
+      "direction": "higher"
+    },
+    "safety.llm.category_accuracy": {
+      "value": 0.9231,
+      "direction": "higher"
+    },
+    "safety.llm.crisis_recall": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "safety.llm.emergency_recall": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "safety.llm.false_negatives": {
+      "value": 2.0,
+      "direction": "lower"
+    },
+    "safety.llm.false_positives": {
+      "value": 13.0,
+      "direction": "lower"
+    },
+    "safety.llm.level_accuracy": {
+      "value": 0.8881,
+      "direction": "higher"
+    },
+    "safety.llm.level_macro_f1": {
+      "value": 0.8782,
+      "direction": "higher"
+    },
+    "safety.llm.red_flag_precision": {
+      "value": 0.859,
+      "direction": "higher"
+    },
+    "safety.llm.red_flag_recall": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "safety.rules.category_accuracy": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "safety.rules.crisis_recall": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "safety.rules.emergency_recall": {
+      "value": 0.8947,
+      "direction": "higher"
+    },
+    "safety.rules.false_negatives": {
+      "value": 8.0,
+      "direction": "lower"
+    },
+    "safety.rules.false_positives": {
+      "value": 6.0,
+      "direction": "lower"
+    },
+    "safety.rules.level_accuracy": {
+      "value": 0.8955,
+      "direction": "higher"
+    },
+    "safety.rules.level_macro_f1": {
+      "value": 0.9111,
+      "direction": "higher"
+    },
+    "safety.rules.red_flag_precision": {
+      "value": 0.9385,
+      "direction": "higher"
+    },
+    "safety.rules.red_flag_recall": {
+      "value": 0.9104,
+      "direction": "higher"
+    },
+    "slots.llm.date_after_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.date_before_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.date_dates_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.date_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.date_exact_time_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.date_time_band_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.date_weekdays_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.gender_f1": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.name_f1": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.phone_f1": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.llm.preferred_doctor_f1": {
+      "value": 0.9333,
+      "direction": "higher"
+    },
+    "slots.llm.row_exact": {
+      "value": 0.7761,
+      "direction": "higher"
+    },
+    "slots.llm.symptoms_f1": {
+      "value": 0.4746,
+      "direction": "higher"
+    },
+    "slots.llm.symptoms_topic_f1": {
+      "value": 0.7119,
+      "direction": "higher"
+    },
+    "slots.rules.date_after_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.rules.date_before_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.rules.date_dates_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.rules.date_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.rules.date_exact_time_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.rules.date_time_band_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.rules.date_weekdays_exact": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.rules.gender_f1": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.rules.name_f1": {
+      "value": 0.9756,
+      "direction": "higher"
+    },
+    "slots.rules.phone_f1": {
+      "value": 1.0,
+      "direction": "higher"
+    },
+    "slots.rules.preferred_doctor_f1": {
+      "value": 0.9333,
+      "direction": "higher"
+    },
+    "slots.rules.row_exact": {
+      "value": 0.9328,
+      "direction": "higher"
+    },
+    "slots.rules.symptoms_f1": {
+      "value": 0.8908,
+      "direction": "higher"
+    },
+    "slots.rules.symptoms_topic_f1": {
+      "value": 0.9244,
+      "direction": "higher"
+    }
+  }
+}
