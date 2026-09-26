@@ -29,6 +29,22 @@ def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text or "")).strip()
 
 
+_FINAL_SSANG_SIOT = 20  # index of the final consonant ㅆ in a composed Hangul syllable
+_NON_PAST_SSANG_SIOT = frozenset("있겠")  # 있어요 (exist), 겠 (future / presumptive)
+
+
+def has_past_tense(text: str) -> bool:
+    """Does ``text`` contain a past-tense predicate (했/았/었/였/졌/났/됐/셨 ...)?
+
+    The past marker -았/었- always leaves a final ㅆ on the syllable it fuses with, so the check is
+    morphological rather than a word list; 있 and 겠 are the common present/future exceptions.
+    """
+    return any(
+        "가" <= c <= "힣" and (ord(c) - 0xAC00) % 28 == _FINAL_SSANG_SIOT and c not in _NON_PAST_SSANG_SIOT
+        for c in text
+    )
+
+
 # ---------------------------------------------------------------------------------------------
 # Lexicon
 # ---------------------------------------------------------------------------------------------
@@ -47,6 +63,7 @@ class Lexicon:
     action_hints: Mapping[str, tuple[str, ...]]  # pick the action, but are no booking evidence
     action_combinations: tuple[tuple[frozenset[str], str], ...]  # ({cancel, rebook}, change)
     schedule_words: tuple[str, ...]  # what a change hint may move ("시간 바꾸고 싶어요")
+    availability: tuple[str, ...]  # "진료 되나요": booking only with a date, closed_days with a weekday
     info_topics: Mapping[str, tuple[str, ...]]
     step_replies: tuple[str, ...]
     affirmative_tokens: tuple[str, ...]
@@ -63,6 +80,9 @@ class Lexicon:
     negations: tuple[str, ...]
     conditions: Mapping[str, tuple[str, ...]]
     services: Mapping[str, tuple[str, ...]]
+    symptom_decoys: tuple[str, ...]  # words embedding a symptom stem (아파트, 앞당기)
+    non_human_patients: tuple[str, ...]  # 강아지, 고양이 ... as the subject of a complaint
+    harm_to_speaker: tuple[str, ...]  # 물렸, 할퀴 ...: the animal hurt the speaker
 
 
 def _syllables(phrase: str) -> int:
@@ -100,6 +120,7 @@ def parse_lexicon(data: Mapping[str, Any]) -> Lexicon:
     answers = data.get("answers", {})
     names = data.get("names", {})
     symptoms = data.get("symptoms", {})
+    patients = data.get("patients", {})
 
     body_parts: dict[str, tuple[str, ...]] = {}
     for canon, aliases in (symptoms.get("body_parts") or {}).items():
@@ -123,6 +144,7 @@ def parse_lexicon(data: Mapping[str, Any]) -> Lexicon:
             derived_stopwords.update(re.sub(r"\s+", "", w) for w in (canon, *aliases))
     for word in symptom_words.values():
         derived_stopwords.update(re.sub(r"\s+", "", s) for s in word.stems)
+    derived_stopwords.update(re.sub(r"\s+", "", w) for w in patients.get("non_human", []))  # 강아지
     stopwords = [*_phrases("names.stopwords", names.get("stopwords", []))]
     stopwords += sorted(
         w for w in derived_stopwords if len(w) >= 2 and w not in stopwords and w not in exact_stopwords
@@ -146,6 +168,7 @@ def parse_lexicon(data: Mapping[str, Any]) -> Lexicon:
         action_hints=_phrase_groups("action_hints", data.get("action_hints") or {}),
         action_combinations=tuple(combinations),
         schedule_words=_phrases("schedule_words", data.get("schedule_words", [])),
+        availability=_phrases("availability", data.get("availability", [])),
         info_topics=_phrase_groups("info_topics", data.get("info_topics") or {}),
         step_replies=_phrases("step_replies", data.get("step_replies", [])),
         affirmative_tokens=_tokens("answers.affirmative_tokens", answers.get("affirmative_tokens", [])),
@@ -162,6 +185,9 @@ def parse_lexicon(data: Mapping[str, Any]) -> Lexicon:
         negations=_phrases("symptoms.negations", symptoms.get("negations", [])),
         conditions=conditions,
         services=services,
+        symptom_decoys=_phrases("symptoms.decoys", symptoms.get("decoys", [])),
+        non_human_patients=_phrases("patients.non_human", patients.get("non_human", [])),
+        harm_to_speaker=_phrases("patients.harm_to_speaker", patients.get("harm_to_speaker", [])),
     )
 
 
@@ -294,12 +320,12 @@ def mask_phone(phone: str) -> str:
 # Copulas / honorifics that may follow a name. Longest first; stripped at most once.
 _COPULA_SUFFIXES = (
     "이라고 합니다", "라고 합니다", "이라고 해요", "라고 해요",
-    "입니다", "이에요", "예요", "이고요", "이구요", "인데요", "이고", "인데", "이요",
+    "입니다", "이에요", "예요", "이고요", "이구요", "인데요", "이고", "인데", "이요", "이야", "야",
 )  # fmt: skip
 _NAME_SUFFIXES = (*_COPULA_SUFFIXES, "님", "씨", "요")  # "저는 X..." needs a copula, not an honorific
 _SUFFIX_SET = frozenset(s.replace(" ", "") for s in _NAME_SUFFIXES)
 # A bare "요" is only a name ending on a full (3+ syllable) name: "김민수요" yes, "정말요" no.
-_MIN_STRIPPED = {"요": 3}
+_MIN_STRIPPED = {"요": 3, "야": 3}
 _VERBAL_ENDINGS = ("요", "죠", "까", "니다")  # "정말요", "그렇죠": sentence endings, not names
 # Case particles end a phrase, not a name: "나이는", "정보를", "여기로", "주치의", "소아과".
 # ("을"/"은"/"이"/"가"/"도" are left out: 김가을, 이지은, 최하은 ... end with them.)
@@ -312,27 +338,52 @@ _STOP_PARTICLES = frozenset("이가은는을를도에의로와과만요분")
 _WEAK_MIN = 3
 _BARE_FILLERS = frozenset({"저", "저는", "전", "제", "제가"})  # "저 홍길동이요", "제가 김민수예요"
 
+
+def _suffix_tail(suffixes: tuple[str, ...]) -> str:
+    """Optional suffix after a name. A greedy name match swallows the first word of a glued
+    multi-word suffix ("민준이라고 해요"), so the trailing 해요/합니다 is allowed after 라고."""
+    alts = "|".join(r"\s*".join(map(re.escape, s.split())) for s in suffixes)
+    return rf"(?:\s*(?:{alts}))?(?:(?<=라고)\s*(?:해요|합니다))?"
+
+
+_NAME_TAIL = _suffix_tail(_NAME_SUFFIXES)
+_COPULA_TAIL = _suffix_tail(_COPULA_SUFFIXES)
+# A given name alone, linked to the copula by 이 after its final consonant: "민준이에요", "서준이야".
+_LINKED_GIVEN_NAME_RE = re.compile(
+    rf"([{_HANGUL}]{{2}})(?:이(?:에요|예요|야|요|고요|라고해요|라고합니다)|입니다)"
+)
+
 _STRONG_ANCHOR_RE = re.compile(
     r"(?:이름|성함|환자명|예약자\s*이름|예약자명|예약자)\s*(?:은|는|이|:|=)?\s*(?:요)?\s*[?.,:]?\s*"
-    rf"([{_HANGUL}]+(?:\s*(?:{'|'.join(_NAME_SUFFIXES)}))?)"
+    rf"([{_HANGUL}]+{_NAME_TAIL})"
 )
-_SELF_INTRO_RE = re.compile(
-    rf"(?<![{_HANGUL}])(?:저는|전|저)\s+([{_HANGUL}]+(?:\s*(?:{'|'.join(_COPULA_SUFFIXES)}))?)"
-)
-_NEXT_WORD_RE = re.compile(rf"\s+([{_HANGUL}]+(?:\s*(?:{'|'.join(_NAME_SUFFIXES)}))?)")  # "김 철수입니다"
+_SELF_INTRO_RE = re.compile(rf"(?<![{_HANGUL}])(?:저는|전|저)\s+([{_HANGUL}]+{_COPULA_TAIL})")
+_NEXT_WORD_RE = re.compile(rf"\s+([{_HANGUL}]+{_NAME_TAIL})")  # "김 철수입니다"
 _PATIENT_RE = re.compile(rf"(?<![{_HANGUL}])환자(?:분)?\s*(?:은|는|:)?\s+([{_HANGUL}]+)")
 _WORD_BEFORE_RE = re.compile(rf"(?<![{_HANGUL}])([{_HANGUL}]+)\s*[,/]?\s*$")
 # After a phone number a separator is required: Hangul glued to the digits is a particle or a
 # copula ("010-1234-5678인데 ...", "...이고", "...이랑"), never a name.
-_WORD_AFTER_RE = re.compile(rf"^(?:\s*[,/]\s*|\s+)([{_HANGUL}]+(?:\s*(?:{'|'.join(_NAME_SUFFIXES)}))?)")
+_WORD_AFTER_RE = re.compile(rf"^(?:\s*[,/]\s*|\s+)([{_HANGUL}]+{_NAME_TAIL})")
+_CLAUSE_SPLIT_RE = re.compile(r"[.,!?;\n]+")
+
+
+def _has_final_consonant(syllable: str) -> bool:
+    return "가" <= syllable <= "힣" and (ord(syllable) - 0xAC00) % 28 != 0
 
 
 def _strip_suffix(word: str, suffixes: tuple[str, ...] = _NAME_SUFFIXES) -> tuple[str, bool]:
+    """Remove one copula/honorific suffix. After a consonant-final name the copula is linked by 이,
+    which may also be the familiar suffix of a given name (민준 → 민준이): "김민준이예요",
+    "민준이야", "민준이라고 해요" all name 김민준 / 민준, so that 이 is dropped with the suffix."""
     compact = re.sub(r"\s+", "", word)
     for suffix in suffixes:
         bare = suffix.replace(" ", "")
         if compact.endswith(bare) and len(compact) - len(bare) >= _MIN_STRIPPED.get(bare, 1):
-            return compact[: -len(bare)], True
+            stem = compact[: -len(bare)]
+            linked = not bare.startswith("이") and bare not in ("님", "씨")
+            if linked and len(stem) >= 3 and stem.endswith("이") and _has_final_consonant(stem[-2]):
+                stem = stem[:-1]
+            return stem, True
     return compact, False
 
 
@@ -368,19 +419,23 @@ def _bare_reply(text: str, lex: Lexicon) -> str | None:
     if not words:
         return None
     tail = "".join(words[1:])
-    return words[0] + tail if not tail or tail in _SUFFIX_SET else None
+    naming_verb = words[0].endswith("라고") and tail in ("해요", "합니다")  # "윤서진이라고 해요"
+    return words[0] + tail if not tail or tail in _SUFFIX_SET or naming_verb else None
 
 
 def name_candidates(text: str, *, expecting_name: bool = False) -> list[str]:
     """All plausible personal names in ``text``, most reliable pattern first.
 
     Patterns, strongest first: ``이름은/성함은 X``, ``저는 X입니다/인데요``, the word right before
-    or after a phone number (``홍길동 010-...``), ``환자 X``. Every candidate must start with a
+    or after a phone number (``홍길동 010-...``), ``환자 X``, and — in a message that gives contact
+    details (a phone number or a gender) — a clause that is only a name with a copula
+    (``"남궁민수입니다. 연락처는 010-..."``). Every candidate must start with a
     common Korean surname (lexicon), contain no stop-word (예약/확인/증상/body parts/...) and not
     end in a particle, so "허리 통증입니다" or "예약확인 010-..." yield nothing. The explicit
     patterns accept 2–4 syllables ("이름은 김철이요"); the weak ones need a full 3–4 syllable name.
     ``expecting_name=True`` (the assistant just asked for the name) also accepts a short reply that
-    is only a name, e.g. ``"홍길동"``, ``"홍길동입니다"`` or ``"네, 홍길동이요"``.
+    is only a name, e.g. ``"홍길동"``, ``"홍길동입니다"`` or ``"네, 홍길동이요"``, and a given name
+    linked to the copula by 이 (``"민준이에요"`` → 민준).
     """
     lex = load_lexicon()
     t = normalize_text(text)
@@ -409,10 +464,27 @@ def name_candidates(text: str, *, expecting_name: bool = False) -> list[str]:
             consider(after.group(1), min_len=_WEAK_MIN)
     for m in _PATIENT_RE.finditer(t):
         consider(m.group(1), min_len=_WEAK_MIN)
+    if PHONE_RE.search(t) or extract_gender(t):
+        for clause in _CLAUSE_SPLIT_RE.split(t):
+            bare = _bare_reply(clause, lex)
+            if bare:
+                consider(bare, need_copula=True, min_len=_WEAK_MIN)
     if expecting_name:
         bare = _bare_reply(t, lex)
         if bare:
             consider(bare, min_len=_WEAK_MIN)
+            given = _LINKED_GIVEN_NAME_RE.fullmatch(bare)
+            if (
+                not found
+                and given
+                and _has_final_consonant(given.group(1)[-1])
+                and not t.rstrip().endswith("?")
+                and not any(stop in given.group(1) + "이" for stop in lex.name_stopwords)
+            ):
+                # Answering "성함이?" with a given name alone ("민준이에요"): two syllables are
+                # accepted only with the linking 이 of a consonant-final name, never "정말요",
+                # a question ("정말이에요?") or a word that ends in 이 itself ("고양이예요").
+                consider(given.group(1))
     return found
 
 
@@ -424,19 +496,39 @@ def extract_name(text: str, *, expecting_name: bool = False) -> str | None:
 _DOCTOR_RE = re.compile(
     rf"(?<![{_HANGUL}])([{_HANGUL}]{{2,4}})\s*(?:의사\s*선생님|선생님|교수님|원장님|센터장님|전문의|선생|교수|원장|쌤)"
 )
+# A doctor the user turns down: "김도윤 선생님 말고", "김도윤 교수님은 빼고", "김도윤 선생님 아닌 분",
+# "김도윤 선생님 싫어요", "김도윤 선생님한테는 안 갈래요". ("아니면" = "or" and "아닌가요?" = "isn't
+# it ...?" are not refusals; "안 되나요?" is left out because it usually asks for that doctor.)
+_DOCTOR_DECLINED_RE = re.compile(
+    r"^\s*(?:께서는|한테는|에게는|께는|은|는|이|가|을|를|도)?\s*(?:좀|진짜|정말)?\s*"
+    r"(?:말고(?!도)|말구|빼고|빼\s*주|제외|아닌(?!가|지)|아니고|아니라|싫|별로|피하|피해|안\s*(?:갈|볼|받))"
+)
+
+
+def _doctor_mentions(text: str) -> list[tuple[str, bool]]:
+    """Name-shaped doctor mentions in order, each with whether the user declines that doctor."""
+    lex = load_lexicon()
+    t = normalize_text(text)
+    return [
+        (m.group(1), bool(_DOCTOR_DECLINED_RE.match(t[m.end() :])))
+        for m in _DOCTOR_RE.finditer(t)
+        if _valid_name(m.group(1), lex, min_len=_WEAK_MIN)
+    ]
 
 
 def extract_doctor_name(text: str) -> str | None:
     """A doctor asked for by name ("김도윤 선생님으로 할게요" → 김도윤); same checks as patient names.
 
     Whether that doctor exists is the repository's call (this only finds a name-shaped word);
-    "여자 선생님", "다른 선생님", "원래 선생님", "소아과 선생님", "주치의 선생님" give ``None``.
+    "여자 선생님", "다른 선생님", "원래 선생님", "소아과 선생님", "주치의 선생님" give ``None``, and a
+    declined doctor is never the requested one ("김도윤 선생님 말고 박서준 선생님" → 박서준).
     """
-    lex = load_lexicon()
-    for m in _DOCTOR_RE.finditer(normalize_text(text)):
-        if _valid_name(m.group(1), lex, min_len=_WEAK_MIN):
-            return m.group(1)
-    return None
+    return next((name for name, declined in _doctor_mentions(text) if not declined), None)
+
+
+def declined_doctor_names(text: str) -> list[str]:
+    """Doctors the user turns down by name ("김도윤 선생님 말고 다른 분" → ["김도윤"])."""
+    return [name for name, declined in _doctor_mentions(text) if declined]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -565,11 +657,13 @@ __all__ = [
     "PhraseHit",
     "PhraseMatcher",
     "SymptomWord",
+    "declined_doctor_names",
     "extract_doctor_name",
     "extract_gender",
     "extract_name",
     "extract_phone",
     "extract_phones",
+    "has_past_tense",
     "is_affirmative",
     "is_negative",
     "load_lexicon",

@@ -108,7 +108,25 @@ actions:
     - 예약되어 있
     - 예약된 거
     - 예약한 거
+    # An existing appointment referred to without "예약 확인": "제가 예약한 날짜가 언제죠?",
+    # "제가 언제 오기로 했죠?", "잡아 둔 거 확인", "다음 진료가 언제예요?".
+    - 예약한
+    - 예약된
     - 잡혀 있
+    - 잡힌
+    - 잡아 둔
+    - 잡아 뒀
+    - 잡아 놓은
+    - 잡아 놨
+    - 오기로 했
+    - 오기로 한
+    - 가기로 했
+    - 가기로 한
+    - 내 진료
+    - 제 진료
+    - 다음 진료 언제
+    - 다음 진료가 언제
+    - 다음 진료일
     - 언제였
     - 몇 시였
     - 누구였
@@ -186,6 +204,23 @@ action_hints:
     - 삭제해
     - 지워 주
     - 지워줘
+
+# "Can I be seen ...?" is a booking request only with a concrete date or time ("담주 수욜 진료
+# 되나요", "내일 진료 볼 수 있어요?"); with only a weekday it asks whether the clinic is open that
+# day ("토요일 진료 돼요?" = closed_days); alone it is too vague to count ("예약 없이 가도 진료 받을
+# 수 있나요?" stays hospital_info). "진료 가능한 ..." is left out so "가능한 시간" still matches.
+availability:
+  - 진료 되
+  - 진료 돼
+  - 진료 가능해
+  - 진료 가능할
+  - 진료 가능하
+  - 진료 가능한가
+  - 진료 볼 수
+  - 진료 받을 수
+  - 진료 봐 주
+  - 진료 봐줄
+  - 진료 받아도
 
 # What a booking change moves. A change hint counts as booking evidence when it comes with one of
 # these, a date/time ("금요일로 옮겨 주세요") or a step reply ("다른 선생님으로 바꿔 주세요").
@@ -277,10 +312,37 @@ info_topics:
     - 병원 정보
     - 입원
     - 면회
+    - 병실
+    - 비급여
+    - 급여
+    - 실손
+    - 영수증
+    - 수납
+    - 제증명
+    - 진료 기록
+    - 의무 기록
+    - 진료 확인서
+    - 통원 확인서
     - mri
     - ct
     - 엑스레이
     - 초음파
+    # Tests are a service question when asked about as such ("혈액검사 할 수 있어요?", "검사
+    # 결과 언제 나와요?"); a bare "검사" is not listed: "무릎 아픈데 검사해야 하나요?" is a symptom.
+    - 혈액 검사
+    - 피검사
+    - 소변 검사
+    - 골밀도
+    - 근전도
+    - 신경 전도
+    - 검사 결과
+    - 검사 비용
+    - 검사 가능
+    - 검사 되
+    - 검사 돼
+    - 검사도 하
+    - 검사 받을 수
+    - 검사 할 수
     - 예약 없이
     - 당일 접수
     - 당일 진료
@@ -319,6 +381,16 @@ step_replies:
   - 몰라요
   - 모름
   - 글쎄
+
+# --- Who is the patient? ----------------------------------------------------------------------------
+# An animal as the subject of the complaint ("우리 강아지가 다리를 절어요", "고양이 눈이 부었어요")
+# is a veterinary question, not a symptom for this hospital; the router then answers `general`.
+# Only the animal as subject/possessor counts: "강아지한테 물렸어요" and "강아지가 물었어요"
+# (harm to the speaker, see `harm_to_speaker`) are the speaker's own injury.
+patients:
+  non_human: [강아지, 고양이, 반려견, 반려묘, 반려동물, 애완견, 애완묘, 애완동물, 멍멍이, 댕댕이,
+              냥이, 야옹이, 햄스터, 앵무새, 우리 개, 저희 개, 우리 집 개, 우리 냥이]
+  harm_to_speaker: [물었, 물어서, 물어요, 물렸, 물린, 물려, 할퀴, 할퀸, 긁었, 긁어서, 긁혔, 긁혀]
 
 # --- Yes / no ------------------------------------------------------------------------------------
 answers:
@@ -401,7 +473,8 @@ names:
               오전, 오후, 저녁, 아침, 점심, 이번, 다음, 지금, 나중, 주말, 평일, 요일, 남자, 여자,
               이름, 성함, 가능, 불가, 내역, 시간, 날짜, 학생, 대학생, 신입생, 주부,
               직장인, 회사원, 엄마, 아빠, 남편, 아내, 아들, 어머니, 아버지, 할머니, 할아버지, 부탁,
-              괜찮, 그렇, 사람, 다른, 같은, 전에, 이전, 지난, 유명, 수술, 재활, 치료, 검사, 결과]
+              괜찮, 그렇, 사람, 다른, 같은, 전에, 이전, 지난, 유명, 수술, 재활, 치료, 검사, 결과,
+              오른, 왼쪽, 양쪽, 공무원, 자영업]
   # Words that are also a common name or the start of one (김재진, 이수정, 정도윤, 정보람, 남성우,
   # 편도윤, 전신영): rejected only as the whole candidate, alone or with one particle ("정보를",
   # "남성분"). This also overrides the substring rule for words derived from the symptoms section.
@@ -412,22 +485,24 @@ symptoms:
   # canonical body part -> aliases. One-syllable parts (목/등/배/...) only count when paired
   # with a symptom word; multi-syllable parts may stand alone ("무릎 때문에요" -> "무릎").
   body_parts:
-    무릎: [무릎, 무릎 관절, 슬관절]
-    어깨: [어깨, 어깨 관절, 견관절]
-    허리: [허리, 요추]
-    목: [목, 뒷목, 목덜미, 경추]
+    # Colloquial / regional forms map to the same part (모가지, 무르팍, 궁뎅이; 대가리 is rude but
+    # used). 뒷골 is the back of the head (뒤통수), so it is 머리 ("뒷골이 땡겨요").
+    무릎: [무릎, 무릎 관절, 슬관절, 무르팍, 무릎팍]
+    어깨: [어깨, 어깨 관절, 견관절, 어깻죽지]
+    허리: [허리, 요추, 등허리]
+    목: [목, 뒷목, 목덜미, 경추, 모가지]
     등: [등, 등짝, 날개뼈, 견갑골]
-    발목: [발목]
-    손목: [손목]
+    발목: [발목, 발모가지]
+    손목: [손목, 팔목, 손모가지]
     팔꿈치: [팔꿈치]
     손: [손, 손가락]
     발: [발, 발바닥, 발뒤꿈치, 뒤꿈치]
     팔: [팔, 팔뚝]
-    다리: [다리, 종아리, 허벅지]
-    엉덩이: [엉덩이, 골반, 고관절, 꼬리뼈]
-    머리: [머리, 골]
+    다리: [다리, 종아리, 허벅지, 허벅다리, 장딴지]
+    엉덩이: [엉덩이, 궁둥이, 궁뎅이, 골반, 고관절, 꼬리뼈]
+    머리: [머리, 골, 뒷골, 뒤통수, 대가리]
     가슴: [가슴]
-    배: [배, 아랫배, 윗배]
+    배: [배, 아랫배, 윗배, 배때기]
     위: [위, 위장]
     명치: [명치]
     속: [속]
@@ -438,22 +513,23 @@ symptoms:
     온몸: [온몸, 전신, 몸]
     눈: [눈]
     귀: [귀]
-  # Predicates that pair with a body part ("무릎이 너무 아파요" -> "무릎 통증").
+  # Predicates that pair with a body part ("무릎이 너무 아파요" -> "무릎 통증"); past forms whose
+  # stem changes (저리 → 저렸, 당기 → 당겼) are listed too, so history can be told apart by tense.
   # standalone: whether the word alone (no body part) is still a useful symptom phrase.
   symptom_words:
-    통증: {standalone: false, stems: [아프, 아파, 아픈, 아팠, 아퍼, 아플, 아픔, 통증, 쑤시, 쑤셔, 쑤심, 욱신, 시큰, 찌릿, 쿡쿡, 콕콕, 결리, 결려, 결림, 지끈, 띵하, 띵해]}
-    저림: {standalone: true, stems: [저리, 저려, 저림, 저린]}
-    뻐근함: {standalone: false, stems: [뻐근, 뻣뻣, 굳어, 굳는, 당기, 당겨, 땡기, 땡겨]}
+    통증: {standalone: false, stems: [아프, 아파, 아픈, 아팠, 아퍼, 아플, 아픔, 통증, 쑤시, 쑤셔, 쑤셨, 쑤심, 욱신, 시큰, 찌릿, 쿡쿡, 콕콕, 결리, 결려, 결렸, 결림, 지끈, 띵하, 띵해]}
+    저림: {standalone: true, stems: [저리, 저려, 저렸, 저림, 저린]}
+    뻐근함: {standalone: false, stems: [뻐근, 뻣뻣, 굳어, 굳는, 당기, 당겨, 당겼, 땡기, 땡겨, 땡겼]}
     부기: {standalone: true, stems: [붓고, 붓기, 부었, 부어, 부은, 부종, 퉁퉁]}
-    시림: {standalone: false, stems: [시리, 시려, 시린]}
+    시림: {standalone: false, stems: [시리, 시려, 시렸, 시린]}
     염좌: {standalone: true, stems: [삐끗, 삐었, 삐어, 접질, 겹질, 염좌]}
     골절: {standalone: true, stems: [부러졌, 부러진, 부러져, 골절, 금이 갔, 금 갔]}
     부상: {standalone: true, stems: [다쳤, 다치, 다친, 부상, 넘어져, 넘어졌, 부딪]}
     소리: {standalone: false, stems: [뚝뚝, 딱딱 소리]}
     마비: {standalone: true, stems: [마비, 감각이 없, 감각이 둔]}
-    떨림: {standalone: true, stems: [떨려, 떨림, 떨리]}
-    쓰림: {standalone: false, stems: [쓰리, 쓰려, 쓰림, 쓰린]}
-    가려움: {standalone: true, stems: [가려, 가렵, 간지러]}
+    떨림: {standalone: true, stems: [떨려, 떨렸, 떨림, 떨리]}
+    쓰림: {standalone: false, stems: [쓰리, 쓰려, 쓰렸, 쓰림, 쓰린]}
+    가려움: {standalone: true, stems: [가렵, 가려워, 가려운, 가려움, 가려울, 가려웠, 간지러, 간지럽, 근질]}
     불편감: {standalone: false, stems: [불편, 안 좋, 좋지 않]}
     움직임 제한: {standalone: false, stems: [안 올라, 못 올리, 안 굽혀, 안 구부려, 안 펴, 안 돌아가, 움직이기 힘들, 움직이기 어렵]}
   # "body symptom" pairs with a better-known name.
@@ -464,6 +540,10 @@ symptoms:
     위 쓰림: 속쓰림
     속 불편감: 소화불량
     손 떨림: 손떨림
+  # Words that contain a symptom stem but are something else ("예약을 앞당기고" is not 당기다,
+  # "아파트" is not 아프다, "시리즈" is not 시리다). Matched leftmost-longest with the stems, so the
+  # longer word wins and nothing is extracted.
+  decoys: [앞당기, 앞당겨, 앞당길, 아파트, 시리즈, 시리얼]
   # A body part followed by one of these is explicitly fine ("무릎은 괜찮은데 허리가 아파요").
   negations: [괜찮, 멀쩡, 안 아프, 문제 없, 이상 없, 나았]
   # Symptom / condition terms that stand on their own.  canonical -> aliases.
