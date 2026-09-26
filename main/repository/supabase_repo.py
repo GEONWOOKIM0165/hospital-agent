@@ -51,6 +51,7 @@ T_RESERVATION = "예약정보"
 
 D_ID, D_NAME, D_DEPT = "DocID", "의료진명", "진료과"
 D_TITLE, D_SPECIALTIES, D_AVAILABLE = "직함", "전문분야", "진료가능여부"  # optional columns
+D_PROFILE = "소개"  # optional column
 
 S_ID, S_DOC, S_OPEN = "일정ID", "DocID_응급실포함", "예약가능여부"
 S_YEAR, S_MONTH, S_DAY, S_HOUR, S_MINUTE = "진료년", "진료월", "진료일", "진료시", "진료분"
@@ -639,6 +640,7 @@ def _doctor_from_row(row: dict[str, Any]) -> Doctor | None:
         department=dept,
         title=(str(row[D_TITLE]).strip() or None) if row.get(D_TITLE) else None,
         specialties=_split_list(row.get(D_SPECIALTIES)),
+        profile=str(row.get(D_PROFILE) or "").strip(),
         available=_parse_flag(row.get(D_AVAILABLE), default=True),
     )
 

@@ -88,6 +88,7 @@ def build_deps(
         llm=llm,  # type: ignore[arg-type]
         embedder=embedder,  # type: ignore[arg-type]
         top_k=3,
+        corpus_dir=settings.rag_data_dir,  # optional external doctor profiles (RAG_DATA_DIR)
     )
     hospital_info = HospitalInfoService(hospital, llm=llm, search=search)  # type: ignore[arg-type]
     if llm is None:

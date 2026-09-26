@@ -23,6 +23,7 @@ class Doctor(BaseModel):
     department: str
     title: str | None = None
     specialties: list[str] = Field(default_factory=list)
+    profile: str = ""  # free-text introduction (what they treat); used as retrieval evidence
     available: bool = True
 
 

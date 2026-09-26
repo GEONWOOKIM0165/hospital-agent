@@ -20,6 +20,7 @@ create table if not exists public."의사" (
     "진료과"        text   not null,
     "직함"          text,                                  -- (optional) 교수 / 전문의 / 센터장 ...
     "전문분야"      text,                                  -- (optional) comma-separated specialties
+    "소개"          text,                                  -- (optional) free-text introduction (retrieval evidence)
     "진료가능여부"  text   not null default 'Y'            -- (optional) 'N' hides the doctor's slots
                    check ("진료가능여부" in ('Y', 'N'))
 );
@@ -95,6 +96,7 @@ comment on table public."예약정보" is 'Reservations (PII). Server-side acces
 -- ---------------------------------------------------------------------------------------------
 alter table public."의사" add column if not exists "직함" text;
 alter table public."의사" add column if not exists "전문분야" text;
+alter table public."의사" add column if not exists "소개" text;
 alter table public."의사" add column if not exists "진료가능여부" text not null default 'Y'
     check ("진료가능여부" in ('Y', 'N'));
 alter table public."예약정보" add column if not exists "일정ID" bigint references public."가용일정" ("일정ID");

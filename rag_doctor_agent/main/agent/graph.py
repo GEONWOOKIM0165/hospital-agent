@@ -196,7 +196,9 @@ class RAGDoctorAgent:
             hits = []
             errors.append(f"retrieve_error:{type(exc).__name__}")
         hits = with_preferred(hits, analyzed.preferred_id, self.index)
-        eligible = eligible_hits(hits, self.index, self.rules, query, analyzed.preferred_id, analyzed.excluded_ids)
+        eligible = eligible_hits(
+            hits, self.index, self.rules, query, analyzed.preferred_id, analyzed.excluded_ids, analyzed=analyzed
+        )
         order = rank_by_rules(eligible, self.index, self.rules, analyzed.preferred_id)
         return {"hits": hits, "candidate_ids": order, "logs": [f"retrieve:{len(hits)}"], "errors": errors}
 

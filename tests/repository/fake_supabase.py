@@ -24,7 +24,7 @@ from postgrest.exceptions import APIError
 from main.repository.models import Doctor, Patient, Slot
 
 BASE_SCHEMA: dict[str, tuple[str, ...]] = {
-    "의사": ("DocID", "의료진명", "진료과", "직함", "전문분야", "진료가능여부"),
+    "의사": ("DocID", "의료진명", "진료과", "직함", "전문분야", "소개", "진료가능여부"),
     "가용일정": (
         "일정ID",
         "DocID_응급실포함",
@@ -440,6 +440,7 @@ def doctor_row(doc: Doctor) -> dict[str, Any]:
         "진료과": doc.department,
         "직함": doc.title,
         "전문분야": ", ".join(doc.specialties) or None,
+        "소개": doc.profile or None,
         "진료가능여부": "Y" if doc.available else "N",
     }
 

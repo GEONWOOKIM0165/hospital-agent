@@ -60,6 +60,7 @@ class SampleDoctor(BaseModel):
             department=self.department,
             title=self.title,
             specialties=list(self.specialties),
+            profile=self.profile,
             available=self.available,
         )
 
