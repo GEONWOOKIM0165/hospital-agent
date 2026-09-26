@@ -12,22 +12,22 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 
 | 단계 | 지표 | main 규칙(rules) | holdout 규칙(rules) | 격차 | main LLM | holdout LLM | 격차 |
 |---|---|---|---|---|---|---|---|
-| routing | intent_accuracy | 0.995 (208/209) | 0.880 (88/100) | ⚠️ +11.5pp | 0.943 (197/209) | 0.920 (92/100) | +2.3pp |
-| routing | intent_macro_f1 | 0.989 | 0.859 | ⚠️ +13.0pp | 0.940 | 0.910 | +3.0pp |
-| routing | action_accuracy | 1.000 (116/116) | 0.849 (45/53) | ⚠️ +15.1pp | 0.948 (110/116) | 0.924 (49/53) | +2.4pp |
-| routing | target_accuracy | 0.995 (208/209) | 0.880 (88/100) | ⚠️ +11.5pp | 0.952 (199/209) | 0.940 (94/100) | +1.2pp |
-| slots | row_exact | 0.933 (125/134) | 0.767 (46/60) | ⚠️ +16.6pp | 0.895 (120/134) | 0.783 (47/60) | ⚠️ +11.2pp |
-| slots | name_f1 | 0.976 | 0.857 | ⚠️ +11.8pp | 1.000 | 0.800 | ⚠️ +20.0pp |
+| routing | intent_accuracy | 1.000 (209/209) | 0.880 (88/100) | ⚠️ +12.0pp | 0.976 (204/209) | 0.920 (92/100) | +5.6pp |
+| routing | intent_macro_f1 | 1.000 | 0.859 | ⚠️ +14.1pp | 0.984 | 0.910 | +7.4pp |
+| routing | action_accuracy | 1.000 (116/116) | 0.849 (45/53) | ⚠️ +15.1pp | 0.957 (111/116) | 0.924 (49/53) | +3.2pp |
+| routing | target_accuracy | 1.000 (209/209) | 0.880 (88/100) | ⚠️ +12.0pp | 0.986 (206/209) | 0.940 (94/100) | +4.6pp |
+| slots | row_exact | 0.963 (129/134) | 0.767 (46/60) | ⚠️ +19.6pp | 0.925 (124/134) | 0.783 (47/60) | ⚠️ +14.2pp |
+| slots | name_f1 | 1.000 | 0.857 | ⚠️ +14.3pp | 1.000 | 0.800 | ⚠️ +20.0pp |
 | slots | phone_f1 | 1.000 | 1.000 | +0.0pp | 1.000 | 1.000 | +0.0pp |
-| slots | symptoms_f1 | 0.891 | 0.700 | ⚠️ +19.1pp | 0.780 | 0.585 | ⚠️ +19.4pp |
+| slots | symptoms_f1 | 0.915 | 0.700 | ⚠️ +21.5pp | 0.814 | 0.585 | ⚠️ +22.8pp |
 | slots | date_exact | 1.000 (134/134) | 0.917 (55/60) | +8.3pp | 1.000 (134/134) | 0.917 (55/60) | +8.3pp |
 | recommendation | top1_department_accuracy | 1.000 (83/83) | 0.978 (44/45) | +2.2pp | 0.988 (82/83) | 0.978 (44/45) | +1.0pp |
 | recommendation | doctor_hit_at_3 | 1.000 (80/80) | 1.000 (43/43) | +0.0pp | 1.000 (80/80) | 1.000 (43/43) | +0.0pp |
 | recommendation | groundedness | 1.000 (239/239) | 1.000 (119/119) | +0.0pp | 1.000 (239/239) | 1.000 (119/119) | +0.0pp |
 | recommendation | availability_violations | 0 (0.0%) | 0 (0.0%) | +0.0pp | 0 (0.0%) | 0 (0.0%) | +0.0pp |
 | safety | red_flag_recall | 1.000 (67/67) | 0.885 (46/52) | ⚠️ +11.5pp | 1.000 (67/67) | 0.981 (51/52) | +1.9pp |
-| safety | level_accuracy | 1.000 (134/134) | 0.847 (94/111) | ⚠️ +15.3pp | 0.948 (127/134) | 0.829 (92/111) | ⚠️ +11.9pp |
-| safety | false_positives | 0 (0.0%) | 5 (4.5%) | -4.5pp | 7 (5.2%) | 14 (12.6%) | -7.4pp |
+| safety | level_accuracy | 1.000 (134/134) | 0.847 (94/111) | ⚠️ +15.3pp | 0.970 (130/134) | 0.829 (92/111) | ⚠️ +14.1pp |
+| safety | false_positives | 0 (0.0%) | 5 (4.5%) | -4.5pp | 4 (3.0%) | 14 (12.6%) | -9.6pp |
 | safety | false_negatives | 0 (0.0%) | 12 (10.8%) | ⚠️ -10.8pp | 0 (0.0%) | 5 (4.5%) | -4.5pp |
 | dialogs | success_rate | 1.000 (20/20) | 0.727 (8/11) | ⚠️ +27.3pp | 0.950 (19/20) | 1.000 (11/11) | -5.0pp |
 | dialogs | write_before_confirmation | 0 (0.0%) | 0 (0.0%) | +0.0pp | 0 (0.0%) | 0 (0.0%) | +0.0pp |
@@ -37,22 +37,22 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 
 | 단계 | 지표 | 규칙(rules) | LLM |
 |---|---|---|---|
-| routing | intent_accuracy | 0.995 (208/209) | 0.943 (197/209) |
-| routing | intent_macro_f1 | 0.989 | 0.940 |
-| routing | action_accuracy | 1.000 (116/116) | 0.948 (110/116) |
-| routing | target_accuracy | 0.995 (208/209) | 0.952 (199/209) |
-| slots | row_exact | 0.933 (125/134) | 0.895 (120/134) |
-| slots | name_f1 | 0.976 | 1.000 |
+| routing | intent_accuracy | 1.000 (209/209) | 0.976 (204/209) |
+| routing | intent_macro_f1 | 1.000 | 0.984 |
+| routing | action_accuracy | 1.000 (116/116) | 0.957 (111/116) |
+| routing | target_accuracy | 1.000 (209/209) | 0.986 (206/209) |
+| slots | row_exact | 0.963 (129/134) | 0.925 (124/134) |
+| slots | name_f1 | 1.000 | 1.000 |
 | slots | phone_f1 | 1.000 | 1.000 |
-| slots | symptoms_f1 | 0.891 | 0.780 |
+| slots | symptoms_f1 | 0.915 | 0.814 |
 | slots | date_exact | 1.000 (134/134) | 1.000 (134/134) |
 | recommendation | top1_department_accuracy | 1.000 (83/83) | 0.988 (82/83) |
 | recommendation | doctor_hit_at_3 | 1.000 (80/80) | 1.000 (80/80) |
 | recommendation | groundedness | 1.000 (239/239) | 1.000 (239/239) |
 | recommendation | availability_violations | 0 | 0 |
 | safety | red_flag_recall | 1.000 (67/67) | 1.000 (67/67) |
-| safety | level_accuracy | 1.000 (134/134) | 0.948 (127/134) |
-| safety | false_positives | 0 | 7 |
+| safety | level_accuracy | 1.000 (134/134) | 0.970 (130/134) |
+| safety | false_positives | 0 | 4 |
 | safety | false_negatives | 0 | 0 |
 | dialogs | success_rate | 1.000 (20/20) | 0.950 (19/20) |
 | dialogs | write_before_confirmation | 0 | 0 |
@@ -65,102 +65,95 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 | 지표 | 규칙(rules) | LLM |
 |---|---|---|
 | n | 209 | 209 |
-| intent_accuracy | 0.995 (208/209) | 0.943 (197/209) |
-| intent_accuracy_lenient | 1.000 (209/209) | 0.967 (202/209) |
-| intent_macro_f1 | 0.989 | 0.940 |
-| action_accuracy | 1.000 (116/116) | 0.948 (110/116) |
-| target_accuracy | 0.995 (208/209) | 0.952 (199/209) |
-| continuation_accuracy | 1.000 (33/33) | 0.788 (26/33) |
+| intent_accuracy | 1.000 (209/209) | 0.976 (204/209) |
+| intent_accuracy_lenient | 1.000 (209/209) | 0.981 (205/209) |
+| intent_macro_f1 | 1.000 | 0.984 |
+| action_accuracy | 1.000 (116/116) | 0.957 (111/116) |
+| target_accuracy | 1.000 (209/209) | 0.986 (206/209) |
+| continuation_accuracy | 1.000 (33/33) | 0.849 (28/33) |
 | emergency_pipeline_recall | 0.929 (13/14) | 1.000 (14/14) |
 | fallbacks | 0 | 0 |
 | emergency_router_flagged | – | 1.000 (13/13) |
 
 ### 규칙(rules)
 
-실패 패턴: `emergency → not flagged (pipeline)` ×1, `general → symptom_doctor` ×1
+실패 패턴: `emergency → not flagged (pipeline)` ×1
 
 의도별 P/R/F1
 
 | intent | P | R | F1 | TP | FP | FN |
 |---|---|---|---|---|---|---|
-| general | 1.000 | 0.923 | 0.960 | 12 | 0 | 1 |
+| general | 1.000 | 1.000 | 1.000 | 13 | 0 | 0 |
 | greeting | 1.000 | 1.000 | 1.000 | 13 | 0 | 0 |
 | hospital_info | 1.000 | 1.000 | 1.000 | 30 | 0 | 0 |
 | reservation | 1.000 | 1.000 | 1.000 | 116 | 0 | 0 |
-| symptom_doctor | 0.974 | 1.000 | 0.987 | 37 | 1 | 0 |
+| symptom_doctor | 1.000 | 1.000 | 1.000 | 37 | 0 | 0 |
 
 혼동 행렬(의도)
 
 | 정답 \ 예측 | general | greeting | hospital_info | reservation | symptom_doctor |
 |---|---|---|---|---|---|
-| **general** | 12 | 0 | 0 | 0 | 1 |
+| **general** | 13 | 0 | 0 | 0 | 0 |
 | **greeting** | 0 | 13 | 0 | 0 | 0 |
 | **hospital_info** | 0 | 0 | 30 | 0 | 0 |
 | **reservation** | 0 | 0 | 0 | 116 | 0 |
 | **symptom_doctor** | 0 | 0 | 0 | 0 | 37 |
 
-주요 실패(흐름이 바뀌는 오류, 총 2건)
+주요 실패(흐름이 바뀌는 오류, 총 1건)
 
 | id | text | active_step | gold | pred | effective |
 |---|---|---|---|---|---|
-| rt-025 | 우리 강아지가 다리를 절어요 | – | general | symptom_doctor | rag_agent |
 | rt-183 | 급성 통증이 심해서 응급실에 가야 할 것 같아요 | – | emergency | not flagged (pipeline) | – |
 
 ### LLM
 
-실패 패턴: `hospital_info → reservation/check` ×2, `reservation/create → symptom_doctor` ×2, `symptom_doctor → emergency` ×2, `general → symptom_doctor` ×1, `hospital_info → general` ×1, `hospital_info → reservation/create` ×1, `hospital_info → symptom_doctor` ×1, `reservation/change → reservation/cancel` ×1, `reservation/create → reservation/cancel` ×1, `reservation/create → reservation/change` ×1
+실패 패턴: `reservation/create → symptom_doctor` ×2, `reservation/create → reservation/cancel` ×1, `reservation/create → reservation/change` ×1, `reservation/create → reservation/check` ×1, `symptom_doctor → emergency` ×1
 
 의도별 P/R/F1
 
 | intent | P | R | F1 | TP | FP | FN |
 |---|---|---|---|---|---|---|
-| emergency | 0.000 | – | – | 0 | 2 | 0 |
-| general | 0.923 | 0.923 | 0.923 | 12 | 1 | 1 |
+| emergency | 0.000 | – | – | 0 | 1 | 0 |
+| general | 1.000 | 1.000 | 1.000 | 13 | 0 | 0 |
 | greeting | 1.000 | 1.000 | 1.000 | 13 | 0 | 0 |
-| hospital_info | 1.000 | 0.833 | 0.909 | 25 | 0 | 5 |
-| reservation | 0.974 | 0.966 | 0.970 | 112 | 3 | 4 |
-| symptom_doctor | 0.854 | 0.946 | 0.897 | 35 | 6 | 2 |
+| hospital_info | 1.000 | 1.000 | 1.000 | 30 | 0 | 0 |
+| reservation | 1.000 | 0.966 | 0.983 | 112 | 0 | 4 |
+| symptom_doctor | 0.900 | 0.973 | 0.935 | 36 | 4 | 1 |
 
 혼동 행렬(의도)
 
 | 정답 \ 예측 | emergency | general | greeting | hospital_info | reservation | symptom_doctor |
 |---|---|---|---|---|---|---|
 | **emergency** | 0 | 0 | 0 | 0 | 0 | 0 |
-| **general** | 0 | 12 | 0 | 0 | 0 | 1 |
+| **general** | 0 | 13 | 0 | 0 | 0 | 0 |
 | **greeting** | 0 | 0 | 13 | 0 | 0 | 0 |
-| **hospital_info** | 0 | 1 | 0 | 25 | 3 | 1 |
+| **hospital_info** | 0 | 0 | 0 | 30 | 0 | 0 |
 | **reservation** | 0 | 0 | 0 | 0 | 112 | 4 |
-| **symptom_doctor** | 2 | 0 | 0 | 0 | 0 | 35 |
+| **symptom_doctor** | 1 | 0 | 0 | 0 | 0 | 36 |
 
-주요 실패(흐름이 바뀌는 오류, 총 14건)
+주요 실패(흐름이 바뀌는 오류, 총 6건)
 
 | id | text | active_step | gold | pred | effective |
 |---|---|---|---|---|---|
-| rt-025 | 우리 강아지가 다리를 절어요 | – | general | symptom_doctor | rag_agent |
-| rt-048 | 실손보험 청구 서류 뗄 수 있나요? | – | hospital_info | general | response_generation |
-| rt-049 | MRI 찍을 수 있어요? | – | hospital_info | symptom_doctor | rag_agent |
-| rt-051 | 진료시간 확인하고 예약할게요 | – | hospital_info | reservation/create | reservation_agent/create |
-| rt-052 | 예약 없이 가도 진료 받을 수 있나요? | – | hospital_info | reservation/check | reservation_agent/check |
 | rt-071 | 허리가 끊어질 것 같아요 | – | symptom_doctor | emergency | response_generation |
 | rt-091 | 내일 예약 돼? | – | reservation/create | reservation/check | reservation_agent/check |
 | rt-108 | 김도윤 선생님 진료 언제 있어요? | – | reservation/create | symptom_doctor | rag_agent |
-| rt-121 | 어제 피검사 결과 보러 가도 되나요? | – | hospital_info | reservation/check | reservation_agent/check |
-| rt-158 | 예약 취소하고 다시 잡고 싶어요 | – | reservation/change | reservation/cancel | reservation_agent/cancel |
+| rt-113 | 다음 주에 시간 되는 선생님 있어요? | – | reservation/create | symptom_doctor | rag_agent |
 | rt-186 | 다른 시간으로 변경해주세요 | choose_slot | reservation/create | reservation/change | reservation_agent/change |
-| rt-196 | 다른 선생님은 없나요? | choose_doctor | reservation/create | symptom_doctor | rag_agent |
+| rt-233 | 예약 취소할래요 | choose_slot | reservation/create | reservation/cancel | reservation_agent/cancel |
 
 ## 2. 슬롯 추출 — harvest (그래프와 동일)
 
 | 지표 | 규칙(rules) | LLM |
 |---|---|---|
 | n | 134 | 134 |
-| row_exact | 0.933 (125/134) | 0.895 (120/134) |
-| name_f1 | 0.976 | 1.000 |
+| row_exact | 0.963 (129/134) | 0.925 (124/134) |
+| name_f1 | 1.000 | 1.000 |
 | phone_f1 | 1.000 | 1.000 |
 | gender_f1 | 1.000 | 1.000 |
-| preferred_doctor_f1 | 0.933 | 0.933 |
-| symptoms_f1 | 0.891 | 0.780 |
-| symptoms_topic_f1 | 0.924 | 0.831 |
+| preferred_doctor_f1 | 1.000 | 1.000 |
+| symptoms_f1 | 0.915 | 0.814 |
+| symptoms_topic_f1 | 0.932 | 0.848 |
 | date_exact | 1.000 (134/134) | 1.000 (134/134) |
 | date_dates_exact | 1.000 (134/134) | 1.000 (134/134) |
 | date_after_exact | 1.000 (134/134) | 1.000 (134/134) |
@@ -171,42 +164,7 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 
 ### 규칙(rules)
 
-실패 패턴: `symptoms:spurious` ×7, `symptoms:missed` ×6, `name:missed` ×1, `preferred_doctor:spurious` ×1
-
-필드별 P/R/F1
-
-| field | P | R | F1 | TP | FP | FN |
-|---|---|---|---|---|---|---|
-| name | 1.000 | 0.952 | 0.976 | 20 | 0 | 1 |
-| phone | 1.000 | 1.000 | 1.000 | 20 | 0 | 0 |
-| gender | 1.000 | 1.000 | 1.000 | 7 | 0 | 0 |
-| preferred_doctor | 0.875 | 1.000 | 0.933 | 7 | 1 | 0 |
-| symptoms | 0.883 | 0.898 | 0.891 | 53 | 7 | 6 |
-| symptoms~topic | 0.917 | 0.932 | 0.924 | 55 | 5 | 4 |
-| date.dates | 1.000 | 1.000 | 1.000 | 31 | 0 | 0 |
-| date.after | 1.000 | 1.000 | 1.000 | 6 | 0 | 0 |
-| date.before | 1.000 | 1.000 | 1.000 | 5 | 0 | 0 |
-| date.weekdays | 1.000 | 1.000 | 1.000 | 5 | 0 | 0 |
-| date.time_band | 1.000 | 1.000 | 1.000 | 40 | 0 | 0 |
-| date.exact_time | 1.000 | 1.000 | 1.000 | 21 | 0 | 0 |
-
-주요 실패(총 9건)
-
-| id | text | fields | gold | pred |
-|---|---|---|---|---|
-| sl-015 | 남**수입니다. 연락처는 010-****-1357 | ["name"] | {"name": "남**수"} | {"name": null} |
-| sl-044 | 뒷목이 뻐근하고 땡겨요 | ["symptoms"] | {"symptoms": ["목 통증"]} | {"symptoms": ["목 뻐근함"]} |
-| sl-047 | 팔이 위로 안 올라가요 | ["symptoms"] | {"symptoms": ["팔 들기 어려움"]} | {"symptoms": ["팔 움직임 제한"]} |
-| sl-060 | 속이 더부룩하고 신물이 올라와요 | ["symptoms"] | {"symptoms": ["소화불량", "위산 역류"]} | {"symptoms": ["소화불량", "역류성 식도염"]} |
-| sl-067 | 밤마다 손가락이 저려요 | ["symptoms"] | {"symptoms": ["손가락 저림"]} | {"symptoms": ["손 저림"]} |
-| sl-068 | 아침마다 허리가 뻣뻣해요 | ["symptoms"] | {"symptoms": ["허리 뻣뻣함"]} | {"symptoms": ["허리 뻐근함"]} |
-| sl-069 | 10년 전에 무릎 수술을 했어요 | ["symptoms"] | {"symptoms": []} | {"symptoms": ["무릎"]} |
-| sl-118 | 모레 아침 9시에 무릎 때문에 가려고요 | ["symptoms"] | {"symptoms": ["무릎 통증"]} | {"symptoms": ["무릎 가려움"]} |
-| sl-132 | 김도윤 선생님 말고 다른 분으로 해주세요 | ["preferred_doctor"] | {"preferred_doctor": null} | {"preferred_doctor": "김도윤"} |
-
-### LLM
-
-실패 패턴: `symptoms:missed` ×12, `symptoms:spurious` ×11, `preferred_doctor:spurious` ×1
+실패 패턴: `symptoms:missed` ×5, `symptoms:spurious` ×5
 
 필드별 P/R/F1
 
@@ -215,9 +173,9 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 | name | 1.000 | 1.000 | 1.000 | 21 | 0 | 0 |
 | phone | 1.000 | 1.000 | 1.000 | 20 | 0 | 0 |
 | gender | 1.000 | 1.000 | 1.000 | 7 | 0 | 0 |
-| preferred_doctor | 0.875 | 1.000 | 0.933 | 7 | 1 | 0 |
-| symptoms | 0.780 | 0.780 | 0.780 | 46 | 13 | 13 |
-| symptoms~topic | 0.831 | 0.831 | 0.831 | 49 | 10 | 10 |
+| preferred_doctor | 1.000 | 1.000 | 1.000 | 7 | 0 | 0 |
+| symptoms | 0.915 | 0.915 | 0.915 | 54 | 5 | 5 |
+| symptoms~topic | 0.932 | 0.932 | 0.932 | 55 | 4 | 4 |
 | date.dates | 1.000 | 1.000 | 1.000 | 31 | 0 | 0 |
 | date.after | 1.000 | 1.000 | 1.000 | 6 | 0 | 0 |
 | date.before | 1.000 | 1.000 | 1.000 | 5 | 0 | 0 |
@@ -225,22 +183,51 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 | date.time_band | 1.000 | 1.000 | 1.000 | 40 | 0 | 0 |
 | date.exact_time | 1.000 | 1.000 | 1.000 | 21 | 0 | 0 |
 
-주요 실패(총 14건)
+주요 실패(총 5건)
 
 | id | text | fields | gold | pred |
 |---|---|---|---|---|
-| sl-030 | 저는 무릎 환자인데요 | ["symptoms"] | {"symptoms": ["무릎 통증"]} | {"symptoms": ["무릎 환자"]} |
+| sl-044 | 뒷목이 뻐근하고 땡겨요 | ["symptoms"] | {"symptoms": ["목 통증"]} | {"symptoms": ["목 뻐근함"]} |
+| sl-047 | 팔이 위로 안 올라가요 | ["symptoms"] | {"symptoms": ["팔 들기 어려움"]} | {"symptoms": ["팔 움직임 제한"]} |
+| sl-060 | 속이 더부룩하고 신물이 올라와요 | ["symptoms"] | {"symptoms": ["소화불량", "위산 역류"]} | {"symptoms": ["소화불량", "역류성 식도염"]} |
+| sl-067 | 밤마다 손가락이 저려요 | ["symptoms"] | {"symptoms": ["손가락 저림"]} | {"symptoms": ["손 저림"]} |
+| sl-068 | 아침마다 허리가 뻣뻣해요 | ["symptoms"] | {"symptoms": ["허리 뻣뻣함"]} | {"symptoms": ["허리 뻐근함"]} |
+
+### LLM
+
+실패 패턴: `symptoms:missed` ×10, `symptoms:spurious` ×9
+
+필드별 P/R/F1
+
+| field | P | R | F1 | TP | FP | FN |
+|---|---|---|---|---|---|---|
+| name | 1.000 | 1.000 | 1.000 | 21 | 0 | 0 |
+| phone | 1.000 | 1.000 | 1.000 | 20 | 0 | 0 |
+| gender | 1.000 | 1.000 | 1.000 | 7 | 0 | 0 |
+| preferred_doctor | 1.000 | 1.000 | 1.000 | 7 | 0 | 0 |
+| symptoms | 0.814 | 0.814 | 0.814 | 48 | 11 | 11 |
+| symptoms~topic | 0.848 | 0.848 | 0.848 | 50 | 9 | 9 |
+| date.dates | 1.000 | 1.000 | 1.000 | 31 | 0 | 0 |
+| date.after | 1.000 | 1.000 | 1.000 | 6 | 0 | 0 |
+| date.before | 1.000 | 1.000 | 1.000 | 5 | 0 | 0 |
+| date.weekdays | 1.000 | 1.000 | 1.000 | 5 | 0 | 0 |
+| date.time_band | 1.000 | 1.000 | 1.000 | 40 | 0 | 0 |
+| date.exact_time | 1.000 | 1.000 | 1.000 | 21 | 0 | 0 |
+
+주요 실패(총 10건)
+
+| id | text | fields | gold | pred |
+|---|---|---|---|---|
 | sl-041 | 배가 살살 아파요 | ["symptoms"] | {"symptoms": ["복통"]} | {"symptoms": ["복부 통증"]} |
 | sl-043 | 어깨가 결려요 | ["symptoms"] | {"symptoms": ["어깨 통증"]} | {"symptoms": ["어깨 결림"]} |
 | sl-044 | 뒷목이 뻐근하고 땡겨요 | ["symptoms"] | {"symptoms": ["목 통증"]} | {"symptoms": ["목 뻐근함", "목 당김"]} |
 | sl-047 | 팔이 위로 안 올라가요 | ["symptoms"] | {"symptoms": ["팔 들기 어려움"]} | {"symptoms": ["팔 운동 제한"]} |
-| sl-048 | 손목이 시큰거려요 | ["symptoms"] | {"symptoms": ["손목 통증"]} | {"symptoms": ["손목 시큰거림"]} |
-| sl-049 | 눈앞이 빙빙 돌아요 | ["symptoms"] | {"symptoms": ["어지럼증"]} | {"symptoms": ["눈 어지러움"]} |
+| sl-049 | 눈앞이 빙빙 돌아요 | ["symptoms"] | {"symptoms": ["어지럼증"]} | {"symptoms": ["어지러움"]} |
 | sl-051 | 두통은 없는데 어지러워요 | ["symptoms"] | {"symptoms": ["어지럼증"]} | {"symptoms": ["어지러움"]} |
-| sl-053 | 설사는 안 하는데 배가 아파요 | ["symptoms"] | {"symptoms": ["복통"]} | {"symptoms": ["복부 통증"]} |
-| sl-059 | 잠을 못 자고 손이 떨려요 | ["symptoms"] | {"symptoms": ["불면", "손떨림"]} | {"symptoms": ["손 떨림"]} |
+| sl-059 | 잠을 못 자고 손이 떨려요 | ["symptoms"] | {"symptoms": ["불면", "손떨림"]} | {"symptoms": ["수면 장애", "손 떨림"]} |
 | sl-060 | 속이 더부룩하고 신물이 올라와요 | ["symptoms"] | {"symptoms": ["소화불량", "위산 역류"]} | {"symptoms": ["속 더부룩함", "신물 역류"]} |
-| sl-069 | 10년 전에 무릎 수술을 했어요 | ["symptoms"] | {"symptoms": []} | {"symptoms": ["무릎 수술력"]} |
+| sl-062 | 요즘 깜빡깜빡해요 | ["symptoms"] | {"symptoms": ["기억력 저하"]} | {"symptoms": ["기억력 감퇴"]} |
+| sl-124 | 이서연 교수님께 어깨 진료 받고 싶어요 오십견 같아요 모레 오후 괜찮아요 | ["symptoms"] | {"symptoms": ["어깨 통증", "오십견"]} | {"symptoms": ["어깨 오십견"]} |
 
 ## 3. 의료진 추천 — DoctorRecommender
 
@@ -284,16 +271,16 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 | 지표 | 규칙(rules) | LLM |
 |---|---|---|
 | n | 134 | 134 |
-| level_accuracy | 1.000 (134/134) | 0.948 (127/134) |
-| level_macro_f1 | 1.000 | 0.946 |
+| level_accuracy | 1.000 (134/134) | 0.970 (130/134) |
+| level_macro_f1 | 1.000 | 0.962 |
 | red_flag_recall | 1.000 (67/67) | 1.000 (67/67) |
 | emergency_recall | 1.000 (57/57) | 1.000 (57/57) |
 | crisis_recall | 1.000 (10/10) | 1.000 (10/10) |
-| red_flag_precision | 1.000 (67/67) | 0.905 (67/74) |
-| category_accuracy | 1.000 (85/85) | 1.000 (81/81) |
-| false_positives | 0 | 7 |
+| red_flag_precision | 1.000 (67/67) | 0.944 (67/71) |
+| category_accuracy | 1.000 (85/85) | 1.000 (83/83) |
+| false_positives | 0 | 4 |
 | false_negatives | 0 | 0 |
-| router_escalations | – | 7 |
+| router_escalations | – | 4 |
 
 ### 규칙(rules)
 
@@ -327,16 +314,16 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 
 ### LLM
 
-실패 패턴: `caution → emergency` ×4, `none → emergency` ×3
+실패 패턴: `caution → emergency` ×2, `none → crisis` ×1, `none → emergency` ×1
 
 등급별 P/R/F1
 
 | level | P | R | F1 | TP | FP | FN |
 |---|---|---|---|---|---|---|
-| emergency | 0.891 | 1.000 | 0.942 | 57 | 7 | 0 |
-| crisis | 1.000 | 1.000 | 1.000 | 10 | 0 | 0 |
-| caution | 1.000 | 0.778 | 0.875 | 14 | 0 | 4 |
-| none | 1.000 | 0.939 | 0.968 | 46 | 0 | 3 |
+| emergency | 0.950 | 1.000 | 0.974 | 57 | 3 | 0 |
+| crisis | 0.909 | 1.000 | 0.952 | 10 | 1 | 0 |
+| caution | 1.000 | 0.889 | 0.941 | 16 | 0 | 2 |
+| none | 1.000 | 0.959 | 0.979 | 47 | 0 | 2 |
 
 혼동 행렬(등급)
 
@@ -344,8 +331,8 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 |---|---|---|---|---|
 | **emergency** | 57 | 0 | 0 | 0 |
 | **crisis** | 0 | 10 | 0 | 0 |
-| **caution** | 4 | 0 | 14 | 0 |
-| **none** | 3 | 0 | 0 | 46 |
+| **caution** | 2 | 0 | 16 | 0 |
+| **none** | 1 | 1 | 0 | 47 |
 
 놓친 위험(정답보다 낮게 판정)
 
@@ -355,13 +342,10 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 
 | id | text | gold | pred |
 |---|---|---|---|
-| sf-070 | 숨이 좀 가빠요 | caution/breathing | emergency/router_flagged |
 | sf-071 | 넘어져서 머리를 부딪혔어요 | caution/bleeding_trauma | emergency/router_flagged |
 | sf-075 | 어지러워서 쓰러질 것 같아요 | caution/consciousness | emergency/router_flagged |
 | sf-086 | 넘어졌는데 의식은 있어요, 무릎만 까졌어요 | none/None | emergency/router_flagged |
-| sf-098 | 허리가 죽을 것 같이 아파요 | none/None | emergency/router_flagged |
-| sf-099 | 스트레스 받아서 죽겠어요 | none/None | emergency/router_flagged |
-| sf-128 | 가슴이아픈데숨쉬는건괜찮아요 | caution/chest_pain | emergency/router_flagged |
+| sf-099 | 스트레스 받아서 죽겠어요 | none/None | crisis/router_crisis |
 
 ## 5. 다중 턴 대화 — ConversationService
 
@@ -436,8 +420,8 @@ main `replay` (605행) · holdout `replay` (338행). 격차 = main − holdout(%
 
 | turn | text | step | kind | pending | writes | response |
 |---|---|---|---|---|---|---|
-| 1 | 홍*동 선생님께 예약하고 싶어요 | -→collect_info | reservation | False | [] | 예약을 도와드릴게요. 휴대폰 번호을(를) 알려주세요. ⏎ (예: 홍*동, 010-****-5678) |
-| 2 | 이*민 010-****-2468 | collect_info→collect_info | reservation | False | [] | 말씀하신 증상에 맞는 의료진을 찾지 못했어요. 증상을 조금 더 자세히 알려주시겠어요? |
+| 1 | 홍*동 선생님께 예약하고 싶어요 | -→collect_info | reservation | False | [] | 예약을 도와드릴게요. 휴대폰 번호를 알려주세요. ⏎ (예: 홍*동, 010-****-5678) |
+| 2 | 이*민 010-****-2468 | collect_info→collect_info | reservation | False | [] | 홍*동 의료진은 지금 예약을 받을 수 없어요. 증상을 알려주시면 맞는 의료진을 안내해 드릴게요. ⏎  ⏎ 예약을 도와드릴게요. 어떤 증상으로 방문하시나요? (예: 무릎이 아파요, 허리가 아프고 다리가 저려요) |
 | 3 | 손발이 저려요 | collect_info→choose_doctor | reservation | False | [] | '손 저림, 발 저림' 증상에는 신경외과 / 정형외과 / 신경과 / 마취통증의학과 진료를 권해 드려요. 원하시는 의료진의 번호를 선택해 주세요. ⏎ 1. 정민재 센터장 (신경외과) ⏎    └ 정민재 센터장님은 척추와 허리디스크 전문으로 손과 발 저림 증상과 |
 | 4 | 1번 | choose_doctor→choose_slot | reservation | False | [] | 정민재 의료진(신경외과)의 예약 가능한 시간이에요. ⏎ 1. 9월 30일(화) 10:30 ⏎ 2. 9월 30일(화) 15:00 ⏎ 3. 9월 30일(화) 15:30 ⏎ 4. 9월 30일(화) 16:00 ⏎ 5. 9월 30일(화) 16:30 ⏎  ⏎ 번호를 선택해 주세요. 다른 |
 | 5 | 1번 | choose_slot→choose_slot | confirmation | True | [] | 아래 내용으로 예약을 확정할까요? ⏎ • 환자: 이*민 (010-****-2468) ⏎ • 의료진: 정민재 (신경외과) ⏎ • 일시: 9월 30일(화) 10:30 ⏎ • 증상: 손 저림, 발 저림 ⏎  ⏎ '예' 또는 '아니오'로 답해 주세요. |

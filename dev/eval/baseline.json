@@ -125,11 +125,11 @@
       "direction": "higher"
     },
     "routing.llm.action_accuracy": {
-      "value": 0.9483,
+      "value": 0.9569,
       "direction": "higher"
     },
     "routing.llm.continuation_accuracy": {
-      "value": 0.7879,
+      "value": 0.8485,
       "direction": "higher"
     },
     "routing.llm.emergency_pipeline_recall": {
@@ -141,19 +141,19 @@
       "direction": "lower"
     },
     "routing.llm.intent_accuracy": {
-      "value": 0.9426,
+      "value": 0.9761,
       "direction": "higher"
     },
     "routing.llm.intent_accuracy_lenient": {
-      "value": 0.9665,
+      "value": 0.9809,
       "direction": "higher"
     },
     "routing.llm.intent_macro_f1": {
-      "value": 0.9399,
+      "value": 0.9835,
       "direction": "higher"
     },
     "routing.llm.target_accuracy": {
-      "value": 0.9522,
+      "value": 0.9856,
       "direction": "higher"
     },
     "routing.rules.action_accuracy": {
@@ -173,7 +173,7 @@
       "direction": "lower"
     },
     "routing.rules.intent_accuracy": {
-      "value": 0.9952,
+      "value": 1.0,
       "direction": "higher"
     },
     "routing.rules.intent_accuracy_lenient": {
@@ -181,11 +181,11 @@
       "direction": "higher"
     },
     "routing.rules.intent_macro_f1": {
-      "value": 0.9893,
+      "value": 1.0,
       "direction": "higher"
     },
     "routing.rules.target_accuracy": {
-      "value": 0.9952,
+      "value": 1.0,
       "direction": "higher"
     },
     "safety.llm.category_accuracy": {
@@ -205,19 +205,19 @@
       "direction": "lower"
     },
     "safety.llm.false_positives": {
-      "value": 7.0,
+      "value": 4.0,
       "direction": "lower"
     },
     "safety.llm.level_accuracy": {
-      "value": 0.9478,
+      "value": 0.9701,
       "direction": "higher"
     },
     "safety.llm.level_macro_f1": {
-      "value": 0.9464,
+      "value": 0.9618,
       "direction": "higher"
     },
     "safety.llm.red_flag_precision": {
-      "value": 0.9054,
+      "value": 0.9437,
       "direction": "higher"
     },
     "safety.llm.red_flag_recall": {
@@ -301,19 +301,19 @@
       "direction": "higher"
     },
     "slots.llm.preferred_doctor_f1": {
-      "value": 0.9333,
+      "value": 1.0,
       "direction": "higher"
     },
     "slots.llm.row_exact": {
-      "value": 0.8955,
+      "value": 0.9254,
       "direction": "higher"
     },
     "slots.llm.symptoms_f1": {
-      "value": 0.7797,
+      "value": 0.8136,
       "direction": "higher"
     },
     "slots.llm.symptoms_topic_f1": {
-      "value": 0.8305,
+      "value": 0.8475,
       "direction": "higher"
     },
     "slots.rules.date_after_exact": {
@@ -349,7 +349,7 @@
       "direction": "higher"
     },
     "slots.rules.name_f1": {
-      "value": 0.9756,
+      "value": 1.0,
       "direction": "higher"
     },
     "slots.rules.phone_f1": {
@@ -357,19 +357,19 @@
       "direction": "higher"
     },
     "slots.rules.preferred_doctor_f1": {
-      "value": 0.9333,
+      "value": 1.0,
       "direction": "higher"
     },
     "slots.rules.row_exact": {
-      "value": 0.9328,
+      "value": 0.9627,
       "direction": "higher"
     },
     "slots.rules.symptoms_f1": {
-      "value": 0.8908,
+      "value": 0.9153,
       "direction": "higher"
     },
     "slots.rules.symptoms_topic_f1": {
-      "value": 0.9244,
+      "value": 0.9322,
       "direction": "higher"
     }
   }
