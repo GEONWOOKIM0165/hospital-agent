@@ -216,3 +216,29 @@ def test_sessions_are_isolated(service):
     t = service.send("b", "1번")
     assert t.reservation.get("step") in (None, "idle", "collect_info")
     assert service.snapshot("a")["reservation"]["step"] == "choose_doctor"
+
+
+def test_yes_with_cancel_verb_confirms_a_cancellation(service, repo):
+    # "네, 취소해주세요" answers "취소할까요?" with yes; v1-style yes/no rules read "취소" as no.
+    reach_confirmation(service)
+    service.send("s1", "예")
+    service.send("s1", "예약 취소하고 싶어요")
+    t = service.send("s1", "네, 취소해주세요")
+    assert "취소되었어요" in t.response
+    assert reservations_of(repo) == []
+
+
+def test_negated_cancel_keeps_the_reservation(service, repo):
+    reach_confirmation(service)
+    service.send("s1", "예")
+    service.send("s1", "예약 취소하고 싶어요")
+    t = service.send("s1", "아니요 취소 안 할래요")
+    assert "유지돼요" in t.response
+    assert len(reservations_of(repo)) == 1
+
+
+def test_user_can_stop_while_giving_identity(service):
+    service.send("s1", "예약하고 싶어요")
+    service.send("s1", f"{NAME} {PHONE}")
+    t = service.send("s1", "그만할게요")
+    assert t.reservation["step"] == "idle" and "멈췄어요" in t.response

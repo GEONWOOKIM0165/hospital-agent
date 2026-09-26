@@ -100,3 +100,21 @@ def test_step_reply_out_of_range_from_llm_is_ignored(make_service):
     t = svc.send("s1", "아무나요")
     assert t.reservation["step"] == "choose_doctor"
     assert "번호로 선택" in t.response
+
+
+def test_booking_right_after_a_recommendation_reuses_it(make_service):
+    # The router sees history and may repeat the earlier symptoms for "그럼 예약할게요";
+    # the flow must still carry the recommendation over instead of asking for symptoms again.
+    llm = ScriptedStructuredLLM()
+    llm.on(RouteDecision, route(intent="symptom_doctor", action="none", symptoms=["무릎 통증"]), when="어느 과")
+    llm.on(RouteDecision, route(symptoms=["무릎 통증"]), when="그럼 예약")
+    llm.on(PatientSlots, slots(), when="그럼 예약")
+    llm.on(RouteDecision, route(cont=True), when="010")
+    llm.on(PatientSlots, slots(name="한서준"), when="010")
+    svc = make_service(llm=llm)
+    t = svc.send("s1", "무릎이 아픈데 어느 과로 가야 하나요?")
+    assert t.kind == "recommendation"
+    t = svc.send("s1", "그럼 예약하고 싶어요")
+    assert t.reservation["symptoms"] == ["무릎 통증"]
+    t = svc.send("s1", "한서준 010-1122-3344")
+    assert t.reservation["step"] == "choose_doctor"

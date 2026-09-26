@@ -64,10 +64,12 @@ def router_messages(
         "규칙:\n"
         "1. 진행 중인 단계가 있고 메시지가 그 질문에 대한 답(번호, 이름, 연락처, 날짜, 예/아니오, 증상)이면 "
         "intent=reservation, continues_current_step=true.\n"
-        "2. 증상을 말하면서 예약을 원하면 reservation/create, 증상·진료과만 물으면 symptom_doctor.\n"
+        "2. 예약·접수를 요청하는 표현(예약, 접수, 진료 받고 싶다, 진료 보고 싶다 등)이 있으면 reservation/create. "
+        "증상만 말하거나 어느 과·어떤 의사가 맞는지 묻는 것은(예약 요청 없음) symptom_doctor.\n"
         "3. 확인/조회=check, 취소=cancel, 날짜·시간 변경=change, 지난번 의사로 다시 예약=rebook.\n"
-        "4. 생명을 위협할 수 있는 증상(심한 흉통+호흡곤란, 마비·언어장애, 의식 소실, 대량 출혈, 자해·자살 생각 등)은 emergency.\n"
-        "5. symptoms에는 사용자가 실제로 말한 증상만 짧게 적고, 없으면 빈 목록."
+        "4. 생명을 위협할 수 있는 증상(심한 흉통+호흡곤란, 마비·언어장애, 의식 소실, 대량 출혈, 자해·자살 생각 등)은 emergency. "
+        "과장·관용 표현, 과거 병력을 말하는 것, 이미 나아진 증상은 emergency가 아님.\n"
+        "5. symptoms에는 이번 메시지에서 사용자가 실제로 말한 증상만 짧게 적고, 없으면 빈 목록."
     )
     return [SystemMessage(system), *_history(history), HumanMessage(prompt_safe(text))]
 
@@ -78,7 +80,8 @@ def extraction_messages(*, now: datetime, action: str, text: str) -> list[BaseMe
         f"- 현재 시각: {_today(now)}\n"
         f"- 진행 중인 요청: {action}\n"
         "- name: 사람 이름만 (예약/확인/취소 같은 단어, 신체 부위, 증상은 이름이 아님).\n"
-        "- symptoms: 증상을 짧은 한국어 구로 (예: '무릎 통증', '다리 저림').\n"
+        "- symptoms: 증상을 '부위 + 증상' 형태의 짧은 표준 표현으로 정규화 (예: '허리가 너무 아파요' → '허리 통증', "
+        "'관자놀이가 욱신거려요' → '두통', '손목을 삐끗했어요' → '손목 염좌', '종아리가 저릿해요' → '다리 저림').\n"
         "- date_text: 날짜·시간 표현을 원문 그대로 복사 (예: '다음 주 화요일 오후 3시')."
     )
     return [SystemMessage(system), HumanMessage(prompt_safe(text))]

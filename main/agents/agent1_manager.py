@@ -18,6 +18,7 @@ from main.nlu.fallback_router import route_without_llm
 from main.nlu.schemas import RouteDecision
 from main.safety import escalate_if_router_flagged
 
+from .agent2_reservation import wants_to_stop
 from .common import TRANSIENT_ERRORS, contained
 from .prompts import router_messages
 from .safety_guard import pause_reservation, urgent_reply
@@ -50,8 +51,8 @@ def classify(
     return route_without_llm(text, active_step=step, active_action=action), "rules"
 
 
-def choose_target(decision: RouteDecision, step: str | None) -> Target:
-    if step and (decision.continues_current_step or decision.intent == "reservation"):
+def choose_target(decision: RouteDecision, step: str | None, text: str = "") -> Target:
+    if step and (decision.continues_current_step or decision.intent == "reservation" or wants_to_stop(text)):
         return "reservation_agent"
     if step == "collect_info" and decision.intent == "symptom_doctor":
         return "reservation_agent"  # the user is answering "어떤 증상으로 방문하시나요?"
@@ -76,7 +77,9 @@ def start_or_continue_reservation(state: HospitalReservationState, decision: Rou
         if current.get(key):
             fresh[key] = current[key]
     rec = state.get("recommendation")
-    if action == "create" and rec and not decision.symptoms:
+    if action == "create" and rec and rec.get("doctors"):
+        # "그럼 예약할게요" right after a recommendation: carry it over (new symptoms in this
+        # message are merged by the reservation agent and invalidate it if they differ).
         fresh["symptoms"] = list(rec.get("symptoms") or [])
         fresh["recommendation"] = rec
     return fresh
@@ -101,7 +104,7 @@ def make_manager(deps: Deps):
             update.update(bot_response=urgent_reply("emergency", assessment, deps), response_kind="emergency")
             return Command(goto="response_generation", update=update)
 
-        target = choose_target(decision, step)
+        target = choose_target(decision, step, text)
         if target == "reservation_agent":
             update["reservation"] = start_or_continue_reservation(state, decision, step)
         elif target == "response_generation":

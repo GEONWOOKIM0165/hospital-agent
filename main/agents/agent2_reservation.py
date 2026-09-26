@@ -65,6 +65,9 @@ CHOICE_STEPS = ("choose_doctor", "choose_slot", "choose_reservation")
 EXIT_PHRASES = ("그만", "안 할래", "안할래", "필요 없", "필요없", "처음부터", "다음에 할게", "나중에 할게")
 OTHER_DOCTOR = re.compile(r"다른\s*(의사|선생님|의료진|교수|원장|분)")
 OTHER_TIME = re.compile(r"다른\s*(시간|날짜|날|요일|일정)|더\s*(늦은|이른|빠른)")
+# While confirming a *cancellation*, "취소해 주세요" means yes (it names the action being confirmed).
+CANCEL_VERB = re.compile(r"취소\s*(해|하|할|요|좀|부탁|시켜|진행)")
+NEGATED_CANCEL = re.compile(r"취소\s*(하지\s*마|안\s*해|안\s*할|말아|하지\s*않)|안\s*(할래|할게|해도)|아니")
 NAME_SHAPE = re.compile(r"[가-힣]{2,5}|[A-Za-z][A-Za-z .'-]{1,40}")
 NOT_A_NAME = frozenset(
     {"예약", "확인", "취소", "변경", "재예약", "환자", "증상", "문의", "진료", "병원", "의사", "선생님"}
@@ -269,6 +272,21 @@ def store_date_preference(res: dict[str, Any], text: str, today, *, fallback_tex
     return False
 
 
+def wants_to_stop(text: str) -> bool:
+    """The user wants to leave the reservation flow ("그만할게요", "다음에 할게요")."""
+    return any(p in text for p in EXIT_PHRASES)
+
+
+def confirmation_polarity(answer: str, kind: str) -> str | None:
+    if kind == "confirm_cancel" and CANCEL_VERB.search(answer) and not NEGATED_CANCEL.search(answer):
+        return "yes"
+    if is_negative(answer):
+        return "no"
+    if is_affirmative(answer):
+        return "yes"
+    return None
+
+
 def read_step_reply(deps: Deps, res: ReservationData, text: str) -> StepReply:
     """What does the user want, given the options we just showed? Rules first, then the LLM."""
     step = res.get("step") or ""
@@ -277,7 +295,7 @@ def read_step_reply(deps: Deps, res: ReservationData, text: str) -> StepReply:
     def make(action: str, n: int | None = None, date_text: str | None = None) -> StepReply:
         return StepReply(action=action, option_number=n, doctor_name=None, date_text=date_text)  # type: ignore[arg-type]
 
-    if any(p in text for p in EXIT_PHRASES):
+    if wants_to_stop(text):
         return make("cancel_flow")
     if (n := parse_option_number(text, len(labels))) is not None:
         return make("select_option", n)
@@ -312,10 +330,8 @@ def ask_confirmation(deps: Deps, kind: str, summary: str) -> tuple[str, Any]:
         assessment = screen(answer)
         if assessment.level in ("emergency", "crisis"):
             return "urgent", assessment
-        if is_negative(answer):
-            return "no", None
-        if is_affirmative(answer):
-            return "yes", None
+        if polarity := confirmation_polarity(answer, kind):
+            return polarity, None
         if deps.llm is not None:
             try:
                 ans = deps.llm.invoke(
@@ -362,6 +378,8 @@ def build_reservation_subgraph(deps: Deps):
         text = state.get("user_query") or ""
         step = res.get("step") or "idle"
         in_choice = step in CHOICE_STEPS
+        if step == "collect_info" and wants_to_stop(text):
+            return Command(goto="abort", update={"reservation": res})
         route = {} if in_choice else (state.get("route") or {})
         res = harvest(deps, res, text, route, use_llm=not in_choice)
         if not in_choice:
