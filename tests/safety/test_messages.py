@@ -38,7 +38,8 @@ def hospital(settings) -> HospitalInfo:
 
 def _all_levels_by_category() -> list[tuple[str, str]]:
     spec = get_screener().spec
-    return sorted({(r.level, r.category) for r in spec.rules} | {("emergency", "router_flagged")})
+    router = {("emergency", "router_flagged"), ("crisis", "router_crisis")}
+    return sorted({(r.level, r.category) for r in spec.rules} | router)
 
 
 def _assert_polite_korean(message: str) -> None:

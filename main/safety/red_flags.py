@@ -12,7 +12,10 @@ Design
 - Clause-scoped temporal context (the ``temporal`` lexicon section): a past episode ("어릴 때 경련을 한 적이
   있어요") is dropped, and a symptom the next clause calls over ("숨이 찼는데 지금은 괜찮아요") no longer
   satisfies a caution rule. Both look only at the hit's own clause and its neighbour, never the whole message.
-- Deterministic and offline; no LLM. The optional router signal is merged with
+- Subject tracking (the ``subjects`` lexicon section): Korean drops subjects, so the last person-level subject
+  before a hit is who it is about. A pet ("강아지가 경련을 해요") or a character in a drama or game ("드라마에서
+  주인공이 쓰러졌어요") is not a patient until a human subject takes the story back ("…제가 숨이 안 쉬어져요").
+- Deterministic and offline; no LLM. The optional router signal (``emergency`` / ``crisis``) is merged with
   :func:`escalate_if_router_flagged`.
 """
 
@@ -34,10 +37,19 @@ logger = logging.getLogger(__name__)
 
 SafetyLevel = Literal["emergency", "crisis", "caution", "none"]
 RuleLevel = Literal["emergency", "crisis", "caution"]
-HitStatus = Literal["active", "negated", "resolved", "baseline", "history", "settled"]
+HitStatus = Literal["active", "negated", "resolved", "baseline", "history", "settled", "other_subject"]
+# which non-human subjects silence a signal: pets and media characters, media only (suicidality: an animal
+# subject is never the one with the ideation, "강아지가 죽어서 저도 죽고 싶어요"), or none
+SubjectGuard = Literal["all", "fiction", "off"]
 
 DEFAULT_LEXICON = Path(__file__).with_name("red_flags.yaml")
 ROUTER_CATEGORY = "router_flagged"
+ROUTER_CRISIS_CATEGORY = "router_crisis"
+# router intent -> (level, category) it may raise a calm or caution message to
+_ROUTER_ESCALATION: dict[str, tuple[SafetyLevel, str]] = {
+    "emergency": ("emergency", ROUTER_CATEGORY),
+    "crisis": ("crisis", ROUTER_CRISIS_CATEGORY),
+}
 
 # emergency outranks crisis: an overdose with suicidal intent needs 119 first (the message adds 109).
 _SEVERITY: dict[str, int] = {"none": 0, "caution": 1, "crisis": 2, "emergency": 3}
@@ -92,6 +104,7 @@ class SignalSpec(BaseModel):
     # a "지금은 괜찮아요" clause after the hit ends a caution; only for self-limiting symptoms (never a
     # transient faint, stroke sign or chest pain, which still need a look after they pass)
     settles: bool = False
+    subject_guard: SubjectGuard = "all"
 
 
 class RuleSpec(BaseModel):
@@ -126,12 +139,25 @@ class TemporalSpec(BaseModel):
     settled: str  # the "it is over" predicate: 괜찮, 멈췄, 가라앉았
 
 
+class SubjectSpec(BaseModel):
+    """Person-level subject markers (regex strings; fragments are expanded)."""
+
+    animal: str  # a pet as the subject: "강아지가", "우리 고양이는" (not when it bites/scratches someone)
+    fiction: str  # a media character: "주인공이", "게임 캐릭터가" (until a human subject)
+    media: str  # a media frame: "드라마에서", "영화 속" (only up to the end of its clause, see frame_end)
+    frame_end: str  # where a media frame stops: "게임에서 지고 나서 가슴이 아파요" is the player
+    human: str  # the user or someone they care for: "제가", "아이가", "엄마는" (takes the story back)
+    # an honorific on the hit's own predicate ("쓰러져 계셨어요") means a person, whatever came before
+    human_at_hit: str = ""
+
+
 class LexiconSpec(BaseModel):
     version: int = 1
     fragments: dict[str, str] = Field(default_factory=dict)
     acute_markers: str = ""
     negation: NegationSpec
     temporal: TemporalSpec | None = None
+    subjects: SubjectSpec | None = None
     categories: dict[str, CategorySpec]
     signals: dict[str, SignalSpec]
     rules: list[RuleSpec] = Field(min_length=1)
@@ -169,6 +195,7 @@ class _Signal:
     baseline_by: tuple[re.Pattern[str], ...]
     temporal: bool
     settles: bool
+    subject_guard: SubjectGuard
 
 
 @dataclass(frozen=True)
@@ -193,6 +220,59 @@ class _Temporal:
     recurrence: re.Pattern[str]
     worry: re.Pattern[str] | None
     settled: re.Pattern[str]  # anchored at a clause start: lead-in{0,3} + predicate
+
+
+@dataclass(frozen=True)
+class _Marker:
+    end: int  # where the marker ends in the compact text
+    kind: str  # animal | fiction | human
+    until: int  # the marker stops applying here (end of text, or end of a media frame's clause)
+
+
+@dataclass(frozen=True)
+class _Subjects:
+    animal: re.Pattern[str]
+    fiction: re.Pattern[str]
+    media: re.Pattern[str]
+    frame_end: re.Pattern[str]
+    human: re.Pattern[str]
+    human_at_hit: re.Pattern[str] | None
+
+    def markers(self, compact: str) -> list[_Marker]:
+        """Every person-level subject marker, in text order."""
+        n = len(compact)
+        found = [
+            _Marker(m.end(), kind, n)
+            for kind, pattern in (("animal", self.animal), ("fiction", self.fiction), ("human", self.human))
+            for m in pattern.finditer(compact)
+        ]
+        for m in self.media.finditer(compact):
+            stop = self.frame_end.search(compact, m.end())
+            found.append(_Marker(m.end(), "fiction", stop.start() if stop else n))
+        return sorted(found, key=lambda mk: mk.end)
+
+    def silences(
+        self, compact: str, markers: list[_Marker], start: int, end: int, guard: SubjectGuard
+    ) -> bool:
+        """True when the hit is about a pet or a media character that the signal's guard ignores.
+
+        The last marker before the hit decides; with none (or an expired media frame) the message is
+        about the user or whoever they are asking for.
+        """
+        if guard == "off" or not markers:
+            return False
+        last = None
+        for mk in markers:
+            if mk.end > start:
+                break
+            last = mk
+        if last is None or last.kind == "human" or start >= last.until:
+            return False
+        if last.kind == "animal" and guard != "all":
+            return False
+        return not (
+            self.human_at_hit and self.human_at_hit.search(compact, start, min(len(compact), end + 5))
+        )
 
 
 @dataclass(frozen=True)
@@ -294,6 +374,7 @@ class RedFlagScreener:
                 baseline_by=_compile_all(s.baseline_by, frags, f"signal {sid} baseline_by"),
                 temporal=s.temporal,
                 settles=s.settles,
+                subject_guard=s.subject_guard,
             )
             for sid, s in spec.signals.items()
         }
@@ -308,6 +389,7 @@ class RedFlagScreener:
             for i, r in enumerate(spec.rules)
         )
         self._temporal = self._compile_temporal(spec.temporal, frags)
+        self._subjects = self._compile_subjects(spec.subjects, frags)
         neg = spec.negation
         self._connector = re.compile(f"(?:{neg.connectors})")
         self._negation = re.compile(f"(?:{neg.links}){{0,4}}(?:{neg.cues})")
@@ -336,6 +418,16 @@ class RedFlagScreener:
             worry=one(spec.worry, "worry") if spec.worry else None,
             settled=one(f"(?:{spec.settled_lead}){{0,3}}(?:{spec.settled})", "settled"),
         )
+
+    @staticmethod
+    def _compile_subjects(spec: SubjectSpec | None, frags: dict[str, str]) -> _Subjects | None:
+        if spec is None:
+            return None
+        animal, fiction, media, frame_end, human = _compile_all(
+            [spec.animal, spec.fiction, spec.media, spec.frame_end, spec.human], frags, "subjects"
+        )
+        at_hit = _compile_all([spec.human_at_hit], frags, "subjects")[0] if spec.human_at_hit else None
+        return _Subjects(animal, fiction, media, frame_end, human, at_hit)
 
     @classmethod
     def from_yaml(cls, path: Path | str | None = None) -> RedFlagScreener:
@@ -371,12 +463,15 @@ class RedFlagScreener:
 
         acute = bool(self._acute and self._acute.search(compact))
         clauses = _clause_spans(compact, self._temporal.breaks) if self._temporal else []
+        markers = self._subjects.markers(compact) if self._subjects else []
         result = []
         for sid, start, end in spans:
             sig = self._signals[sid]
             temporal = bool(clauses) and sig.temporal
-            if self._is_negated(compact, end, starts):
-                status: HitStatus = "negated"
+            if self._subjects and self._subjects.silences(compact, markers, start, end, sig.subject_guard):
+                status: HitStatus = "other_subject"
+            elif self._is_negated(compact, end, starts):
+                status = "negated"
             elif temporal and self._is_history(compact, clauses, start, end):
                 status = "history"
             elif any(p.search(compact, end) for p in sig.resolved_by):
@@ -525,16 +620,15 @@ def category_info(category: str | None) -> CategorySpec | None:
 
 
 def escalate_if_router_flagged(assessment: SafetyAssessment, intent: str | None) -> SafetyAssessment:
-    """Stage 2: the LLM router said ``emergency`` although no lexicon rule fired (a paraphrase).
+    """Stage 2: the LLM router said ``emergency`` or ``crisis`` although no lexicon red flag fired.
 
-    The rule-based result always wins when it is already a red flag; otherwise the router's
-    judgement upgrades the message to a generic emergency (never downgrades anything).
+    A rule-based red flag always wins as it is (a rule crisis stays crisis even if the router says
+    emergency: the lexicon already knows it is self-harm, and an attempt in progress has its own rules).
+    Otherwise the router's judgement upgrades a calm or caution message to a generic emergency
+    (``router_flagged``) or crisis (``router_crisis``, the 109 message). Nothing is ever downgraded.
     """
-    if intent != "emergency" or assessment.is_red_flag:
+    target = _ROUTER_ESCALATION.get(intent or "")
+    if target is None or assessment.is_red_flag:
         return assessment
-    return SafetyAssessment(
-        level="emergency",
-        category=ROUTER_CATEGORY,
-        matched=assessment.matched,
-        categories=[ROUTER_CATEGORY],
-    )
+    level, category = target
+    return SafetyAssessment(level=level, category=category, matched=assessment.matched, categories=[category])

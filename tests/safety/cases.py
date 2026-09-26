@@ -56,7 +56,8 @@ POSITIVES: list[tuple[str, str, str | None]] = [
     ("목이 붓고 숨이 차요", "emergency", "anaphylaxis"),
     ("벌에 쏘였는데 얼굴이 붓고 숨쉬기 힘들어요", "emergency", "anaphylaxis"),
     ("온몸에 두드러기가 나고 숨이 차요", "emergency", "anaphylaxis"),
-    ("새우 먹고 입술이 퉁퉁 부었어요", "emergency", "anaphylaxis"),
+    # lip swelling alone after food moved to REVIEW_CAUTIONS (skin/mucosa only is not anaphylaxis)
+    ("새우 먹고 입술이 퉁퉁 붓더니 숨이 차요", "emergency", "anaphylaxis"),
     ("주사 맞고 목구멍이 조여 와요", "emergency", "anaphylaxis"),
     # infant high fever
     ("생후 2개월 아기가 열이 나요", "emergency", "infant_fever"),
@@ -655,7 +656,7 @@ REVIEW_POSITIVES: list[tuple[str, str, str | None]] = [
     ("아이가 락스를 마셨어요", "emergency", "poisoning"),
     ("엄마가 수면제를 한 움큼 드셨어요", "emergency", "poisoning"),
     ("머리가 깨질 것처럼 갑자기 아파요", "emergency", "thunderclap_headache"),
-    ("벌에 쏘였는데 입술이 부었어요", "emergency", "anaphylaxis"),
+    ("벌에 쏘였는데 입술이 붓고 토했어요", "emergency", "anaphylaxis"),
 ]
 
 REVIEW_NOT_RED_FLAGS: list[str] = [
@@ -752,4 +753,10 @@ REVIEW_CAUTIONS: list[tuple[str, str]] = [
     ("숨이 좀 차요", "dyspnea"),
     ("열이 38.5도예요", "high_fever"),
     ("아기가 열이 조금 있어요", "infant_fever_mild"),
+    # Label change (was emergency): lip / face swelling after an allergen with no breathing, circulation or
+    # gut symptom involves one organ system (skin/mucosa), which does not meet anaphylaxis criteria
+    # (NIAID/FAAN 2006, WAO 2020). It is a caution whose note says to call 119 if breathing gets hard;
+    # the throat closing, or a second organ system, stays an emergency (see POSITIVES / REVIEW_POSITIVES).
+    ("새우 먹고 입술이 퉁퉁 부었어요", "allergy"),
+    ("벌에 쏘였는데 입술이 부었어요", "allergy"),
 ]

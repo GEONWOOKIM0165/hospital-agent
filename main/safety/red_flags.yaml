@@ -17,6 +17,8 @@
 # - `temporal` (clause-scoped, see the section below): a past episode is dropped ("어릴 때 경련을 한 적이
 #   있어요"), and for signals marked `settles: true` a following "지금은 괜찮아요" clause ends the caution.
 #   `temporal: false` exempts a signal (suicidality: a past attempt is itself a risk).
+# - `subjects` (see the section below): a hit about a pet or a drama / game character is ignored until a human
+#   subject reappears. `subject_guard: fiction` keeps an animal subject from silencing a signal (suicidality).
 # - A caution rule may list `cleared_by` reassurance signals ("숨 쉬는 건 괜찮아요"): when the user has already
 #   ruled out the danger sign the caution note would ask them to watch for, the caution is not raised. Only
 #   for precursor cautions (hives → anaphylaxis), never for symptoms that are a risk on their own (chest pain).
@@ -90,6 +92,38 @@ fragments:
   SUPERL: '처음|최악|제일|가장'
   DEGREE: '이렇게까지|이렇게|이정도로|이만큼'
   ADN_GAP: '(?:이렇게까지|이렇게|이정도로|이만큼|심하게|많이|너무)?(?:[가-힣]{0,4}?(?:<<JONG_N>>|의))?'
+  # ---- crisis vocabulary ----------------------------------------------------------------------------
+  # the speaker as subject/topic ("저 같은 건", "나 하나")
+  SELF: '내가|제가|나는|저는|나도|저도|나만|저만|나하나|저하나|나같은건|저같은건|나같은게|저같은게|나같은사람|저같은사람|나따위|저따위|내자신|제자신|나란사람|저란사람|나같은애|저같은애'
+  # "…죽고 싶다 / 죽으려고 / 죽을까": the intent to die that turns a means verb into a plan ("떨어져 죽고 싶어요")
+  DIE_INTENT: '죽(?:고(?:만)?싶|어버리고싶|어버릴(?:까|래|거|게)|으려|을까|을래|을거|을꺼|을게|을생각|을결심|기로|었으면|으면좋겠|는게나)'
+  # emotional-distress cause clauses that make an object-less "다 끝내고 싶다" an ending, not a task
+  DISTRESS: '힘들어서|힘드니까|힘들고|지쳐서|지치고|지쳤고|괴로워서|괴롭고|버티기힘들어서|견딜수가?없어서|견디기힘들어서|못버티겠어서|희망이없어서|의미가없어서|외로워서|우울해서|사는게힘들어서|살기힘들어서|지긋지긋해서|지겨워서|무기력해서|절망스러워서'
+  # the start of a clause. Whitespace is removed before matching, so after a greeting ("안녕하세요 다 끝내고 싶어요")
+  # the only trace of the boundary is a sentence-final syllable before it
+  BOS: '(?:(?<![가-힣])|(?<=[요다죠네ㅠㅜ]))'
+  # a bare 나 / 저 ("나 없으면"): not the end of 하나, 아무나, 누구나, 언제나, 어디나, 먼저, 그저 …
+  BARE_I: '(?<![하아누언어이먼그든])(?:나|저)'
+  # a non-self nominative right before a wish verb: "통증이 (그냥) 사라졌으면" is about the pain, not the speaker
+  OTHER_NOM: '[가-힣](?<!내)(?<!제)(?<!다)(?:이|가|들이|들)(?:그냥|싹|좀|빨리|다|전부|완전히|깨끗이|차라리|모두)?'
+  # ---- triage vocabulary ----------------------------------------------------------------------------
+  PAINKILLER: '진통제|진통소염제|소염진통제|두통약|타이레놀|이부프로펜|아스피린|게보린|펜잘|애드빌|부루펜|탁센|(?<![한보치])약(?!간|속|국|사|혼|점|하|해|효|자|골|물)'
+  # "even after taking it": a concessive ingestion (never 먹어도 되나요 = a permission question)
+  CONCESSIVE: '(?:먹어도|먹었는데도|먹고도|먹어봐도|먹어봤지만|먹었지만|복용해도|복용했는데도|복용했지만|드셔도|드셨는데도|맞아도|맞았는데도)(?!되|돼|될|괜찮|상관)'
+  NO_EFFECT: '(?:전혀|하나도|별로|도무지|계속|아직도|아직)?(?:효과(?:가|도)?(?:없|안)|소용(?:이|도)?없|안들|안듣|듣지(?:를|가|도)?않|안먹혀|안잡혀|안잡히|잡히지(?:를|가)?않|안나아|안낫|낫지(?:를|가)?않|안가라앉|가라앉지(?:를|가)?않|그대로|여전|똑같)'
+  # several people at the same place at once ("가족들이 다 같이", "온 가족이", "사람들이 한꺼번에")
+  GROUP: '(?:(?:온|우리|저희|집)?(?:가족|식구|집식구|직원|동료|사무실사람|반친구|학생|사람|일행|손님|룸메이트|아이|애)(?:들)?(?:이|가|도|은|는)?(?:모두|다같이|다들|전부|전원|한꺼번에|동시에|같이|함께|줄줄이|둘다|셋다)|온가족|가족모두|식구모두|가족전부|(?:둘|셋|넷|여러명|몇명|두명|세명)(?:이|다|모두)?(?:같이|동시에|한꺼번에|다같이))'
+  # an infection that explains why several people are ill ("온 가족이 감기라…")
+  INFECTION: '감기|독감|장염|코로나|몸살|노로|수족구|눈병|유행|전염|옮았|옮아|옮겨'
+  # standing up / standing long, in the habitual or conditional form of orthostatic dizziness ("앉았다 일어나면 핑
+  # 돌아요", "일어설 때마다"). Waking up is left out on purpose: "자고 일어나 보니 한쪽 눈이 안 보여요" is a stroke.
+  POSTURAL: '(?:(?:앉았다가?|누웠다가?|자리에서|벌떡|갑자기|급하게|빨리)?(?:일어나면|일어날때|일어서면|일어설때|일어서는데|일어서다가|일어나다가)(?:마다)?|벌떡일어(?:나니|났더니|섰더니)|(?:있다가|앉아있다가|누워있다가|쪼그려앉아있다가|쪼그리고있다가|앉았다가|누웠다가)일어(?:나니|났더니|서니|섰더니|나자|서자|나는데|서는데)|(?:오래|한참|계속)?(?:서있으면|서있을때|서있다가|서있으니)|(?:오래|한참|계속)서면)'
+  # a temperature that is not a body temperature ("39도 넘는 더위", "40도 사우나")
+  HEAT: '더위|날씨|기온|폭염|사우나|찜질방|찜질|실내온도|바깥온도|(?<!체)온도|수온|밖은|밖이|바깥은|바깥이|한낮|낮기온|여름|목욕물|온천|햇볕|땡볕|오븐|물온도|열대야'
+  # the temperature unit: 도, °C / ℃ (NFKC turns ℃ into °c)
+  DEG: '(?:도|°c|°)'
+  # an ambient temperature (weather, sauna, bath water) written with a number: vetoes the fever signals
+  AMBIENT: '(?:<<HEAT>>)(?:이|가|은|는|도|에|에서)?(?:(?!열|체온)[가-힣]){0,4}?(?:3[5-9]|4[0-9])|(?:3[5-9]|4[0-9])(?:\.[0-9]+)?(?:<<DEG>>)(?:가|를|이|의)?(?:넘는|넘은|넘게|이상인|이상의|까지오른|까지올라간|를오르내리는|에이르는|짜리|되는|인)?(?:<<HEAT>>|물|날|폭염특보)'
 
 # acute-onset cues: when present, `baseline_by` does not downgrade (a new deficit in a known patient).
 # Fragments are expanded here too. Time words directly followed by a clinic-visit noun date the visit
@@ -102,7 +136,7 @@ negation:
   # small bound morphemes allowed between a hit and its negator (at most four)
   links: '은|는|이|가|도|을|를|이나|건|것|거|게|것은|거는|것도|적|적은|적도|일|일은|생각|충동|마음|증상|느낌|기운|기미|정도|까지|만큼|같은|그런|이런|하|한|할|했|했던|했었|하는|하지|하진|하게|지|진|지는|지도|거나|나|나지|나진|생기|생기지|있|있지|있진|되|되지|되진|된|해본|본|느낀|전혀|별로|딱히|아직|아직은|그렇게|그리|크게|지금은|이제는|이제|요즘은'
   # the negator itself
-  cues: '않|없|아니|아닌|아닙|괜찮|멀쩡|정상|안(?:나|났|남|해|했|함|하|들|느껴|느꼈|보|생|와|왔|옴|심해|아프|아파|저리|저려)'
+  cues: '않|없|아니|아닌|아닙|괜찮|멀쩡|정상|안(?:나(?!아|았)|났|남|해|했|함|하|들|느껴|느꼈|보|생|와|왔|옴|심해|아프|아파|저리|저려)'
   # "없었는데 (지금은 …)" / "없다가" — a past negation followed by a contrast does not negate
   contrast_after: '(?:었|았)(?:었)?(?:는데|지만|다가|으나|는데요)|다가'
   # "…아닌가요?" / "없는지 걱정돼요" — a question is not a negation
@@ -133,6 +167,24 @@ temporal:
   # ("좀/조금/거의/많이 괜찮아요" means still symptomatic) and no subject ("가슴은 괜찮아요" is about the chest).
   settled_lead: '지금은|이제는|이제|현재는|지금|다행히|금방|곧|바로|잠시후|조금있다가|좀있다가|다|완전히|싹|(?:좀|조금|잠깐|잠시|한참)?(?:쉬니까|쉬었더니|쉬고나니|쉬고나서|앉아있으니|누워있으니|자고나니|자고일어나니|자고나서|약먹고|약먹으니까|약을먹고|약을먹으니|시간이지나니|지나니까|지나서)'
   settled: '괜찮|멀쩡|나아졌|나았|좋아졌|가라앉|진정됐|진정되었|멈췄|멎었|그쳤|없어졌|사라졌|들어갔|내렸|돌아왔|회복됐|회복했|편해졌|풀렸'
+
+# Who a symptom belongs to. Korean drops subjects, so the last person-level subject before a hit is the one it
+# is about (message-scoped: "강아지가 초콜릿을 먹었는데 토하고 떨어요" is still the dog). A hit whose last subject is
+# a pet or a media character gets status `other_subject` and is ignored ("강아지가 경련을 해요", "게임 캐릭터가
+# 피를 흘려요") until a human subject takes the story back ("강아지가 경련을 하길래 안았는데 제가 숨이 안 쉬어져요").
+# No subject at all = the user. Only markers with a subject particle count, so "강아지 산책시키다가 쓰러졌어요" and
+# "고양이 털 때문에 숨이 안 쉬어져요" stay the user's own emergencies, and a pet that bites or scratches someone
+# is the cause, not the patient. A media frame needs a locative ("드라마에서", "영화 속") and lasts only to the end
+# of its clause ("게임에서 지고 나서 가슴이 아파요" is the player); a simile ("드라마에서 본 것처럼 아파요") is not
+# a frame. An honorific on the hit's own predicate ("…쓰러져 계셨어요") always means a person.
+# 나는/나도/나만 right after 가/이 are verb forms ("피가 나는데", "열이 나도"), not the pronoun.
+subjects:
+  animal: '(?:강아지|멍멍이|댕댕이|반려견|반려묘|반려동물|애완견|애완동물|애완묘|고양이|냥이|야옹이|새끼고양이|아기고양이|햄스터|토끼|앵무새|고슴도치|거북이|기니피그|페럿|말티즈|푸들|진돗개|리트리버|시츄|포메라니안|포메|비숑|치와와|웰시코기|닥스훈트|시바견|(?:우리|저희|우리집|저희집|옆집)개)(?:가|이|는|도|들이|들은|들도)(?![가-힣]{0,8}?(?:물었|물어서|물어|물고|물렸|할퀴|덤벼|덤비|공격|달려들|달려와|뛰어와|뛰어들|들이받|밟|넘어뜨))'
+  fiction: '(?:주인공|여주인공|남주인공|캐릭터|캐릭|등장인물|배우|악당|여주|남주|몬스터|좀비|npc|엔피씨|아바타|유튜버|연예인)(?:가|이|는|도|들이|들은)'
+  media: '(?:드라마|영화|게임|웹툰|웹소설|소설|만화|애니메이션|애니|예능|연극|뮤지컬|동화|유튜브|뉴스|기사|방송|티비|tv|넷플릭스)(?:에서|속에서|속|에나오는|에나온|에선|에서는|속의|의)(?![가-힣]{0,6}?(?:처럼|같이|듯))'
+  frame_end: '[,.!?;~。…？！]+|는데|은데|인데|던데|지만|다가|더니|고나서|고나니|고서|자마자|근데|그런데|하지만'
+  human: '(?:제가|저는|저도|저만|내가|본인이|본인은|본인도|저희|제몸|내몸|제아이|우리아이|우리애)|(?<![가이])(?:나는|나도|나만)|(?:아이|아기|애기|애|아들|딸|조카|손주|손녀|손자|아버지|아빠|어머니|엄마|할머니|할아버지|남편|아내|와이프|친구|동생|형|누나|언니|오빠|동료|가족|부모님|어르신|장인|장모|시어머니|시아버지|남자친구|여자친구|남친|여친)(?:가|이|는|은|도|께서|들이|들은)'
+  human_at_hit: '셨|세요|셔요|셔서|십니|시고|시는|시면서|시더니|시네|시다가|계시|계셔|계세|계신'
 
 categories:
   # ---- emergency ------------------------------------------------------------------------------------
@@ -242,6 +294,9 @@ signals:
       - '(?:가슴|흉부|심장)(?:<<P>>){0,2}[가-힣]{0,4}?(?:시작된|시작한|시작되는|생긴|오는|올라오는|느껴지는)(?:통증|아픔|압박감|답답함)'
       # "가슴에 담이 걸렸어요": people call chest pain a muscle knot (담), and cardiac pain is often described so
       - '(?:가슴|흉부|앞가슴|가슴팍)<<P>>{0,2}(?:담|결림)(?:이|도|가)?<<ADV>>{0,2}(?:걸|결리|결려|결린|결렸|들었|왔|온|생겼)'
+      # a simile of pressure or weight before the pain word: "가슴을 누르는 듯한 통증", "가슴에 뭔가 얹힌 것처럼
+      # 무거워요", "가슴이 돌에 눌린 것 같이 답답해요" (the classic description of cardiac pain)
+      - '(?:가슴|흉부|앞가슴|가슴팍)(?:<<P>>){0,2}[가-힣]{0,8}?(?:듯한|듯이|듯|것처럼|것같이|것같은|거처럼|거같이)(?:<<ADV>>){0,2}(?:<<PAIN>>|통증|압박감|무겁|무거|묵직|답답|조이|조여|쓰리|쓰려)'
     veto:
       - '가슴(?:이|을)?(?:아픈|아프게|아파오는|아팠던|저린|찡한|먹먹한)(?:일|소식|이야기|얘기|사연|기억|장면|영화|드라마|노래)'
       - '(?:기뻐|기쁘|설레|행복|벅차|감동|화가나|화나|억울|분해|속상)[가-힣]{0,6}?(?:가슴|심장)|(?:가슴|심장)[가-힣]{0,6}?(?:기뻐|기쁘|설레|행복|벅차|감동)'
@@ -277,7 +332,7 @@ signals:
   dyspnea_mild:
     label: 숨참
     patterns:
-      - '숨(?:이|을|도)?<<ADV>>{0,3}(?:차|찬|찼|가빠|가쁘|가쁜|가빴|헐떡|헉헉|답답)'
+      - '숨(?:이|을|도|만|은)?<<ADV>>{0,3}(?:차|찬|찼|가빠|가쁘|가쁜|가빴|헐떡|헉헉|답답)'
       - '숨쉬(?:기|는게|는것이|는것|기가|기도|는데|기에)(?:<<SOFT>>)?(?:불편|답답)'
       - '숨쉬(?:기|는게|는것이|는것|기가|기도|는데|기에)(?:<<SOFT>>)(?:힘들|힘드|힘듦|힘듬|어렵|어려)'
       - '호흡(?:이|을|도)?<<ADV>>{0,2}(?:가빠|가쁘|가쁜|거칠|불편|답답|빨라|빠르|가파)'
@@ -304,6 +359,13 @@ signals:
       - '(?:목|기도|목구멍)에[가-힣]{0,8}?걸려[가-힣]{0,6}?(?:숨|컥컥|캑캑|말을못|말을할수)'
       - '입술(?:이|색이|색깔이)?(?:점점)?(?:파래|파랗|퍼래|퍼렇|새파랗|시퍼렇|보라|보랏빛)|청색증|얼굴(?:이|색이)?(?:새파랗|시퍼렇|파래|퍼래)'
       - '숨(?:이|을)?[가-힣]{0,4}?(?:차|가빠|가쁘|헐떡|헉헉|몰아)[가-힣]{0,4}?(?:말을(?:못|할수가?없|잘못|제대로못)|말하기(?:가)?힘들|누워있을수(?:가)?없|걸을수(?:가)?없|못걷|걷지(?:를|도)?못|한걸음도|한발짝도|한마디도)'
+      # triage modifiers that make breathlessness severe (KTAS/CTAS): at rest ("가만히 있어도 숨이 차요"),
+      # when lying flat ("누우면 숨이 차서 앉아서 자요"), or too short of breath to finish a sentence
+      - '(?:가만히있어도|가만있어도|가만히있는데도|가만히있을때도|쉬어도|쉬고있어도|쉬는데도|쉬고있는데도|쉴때도|앉아있어도|앉아있는데도|누워있어도|누워있는데도|아무것도안해도|아무것도안하는데도|움직이지않아도|안움직여도|안정시에도)(?:<<ADV>>){0,2}(?:숨|호흡)(?:이|도|을)?(?:<<ADV>>){0,2}(?:차|찬|찼|가빠|가쁘|가쁜|헐떡|헉헉|답답|힘들|힘드|거칠|빨라)'
+      - '(?:누우면|누우니까|누울때|눕기만하면|누워있으면|누우려고하면|반듯이누우면|똑바로누우면|누워서자면|누워자면)(?:<<ADV>>){0,2}(?:숨|호흡)(?:이|도|을)?(?:<<ADV>>){0,2}(?:차|찬|가빠|가쁘|막혀|막히|답답|힘들|힘드|못쉬|안쉬)'
+      - '(?:숨|호흡)(?:이)?(?:<<ADV>>){0,2}(?:차서|가빠서|막혀서|답답해서|힘들어서)(?:<<ADV>>)?(?:못눕|누울수(?:가)?없|눕지(?:를|도)?못|앉아서(?:자|잠|잔)|앉은채로(?:자|잠|잔))'
+      - '(?:말(?:을)?)?(?:몇마디|한두마디|한마디|조금만|좀만|잠깐만|짧게)(?:만)?(?:말(?:을)?)?(?:해도|하면|할때도|하려고해도)[가-힣]{0,4}?숨(?:이)?(?:<<ADV>>)?(?:차|가빠|가쁘|헐떡|막혀|모자라|부족)'
+      - '숨(?:이|을)?[가-힣]{0,4}?(?:차|가빠|가쁘|헐떡|헉헉|몰아)[가-힣]{0,10}?(?:문장을(?:끝까지|다|이어서)?(?:말|못|끝내)|끊어서말|끊어말|한마디씩|띄엄띄엄|말을끝까지(?:못|하기))'
     veto:
       - '숨막히(?:게|는)(?:더위|더워|바쁘|바빠|긴장|분위기|일정|경기|승부)'
       - '(?:숨|호흡)(?:을)?(?:쉬지않고|안쉬고|참고)[가-힣]{0,4}?(?:운동|힘을|힘주|들어올|버티|수영|잠수|노래|달리|뛰)'
@@ -313,6 +375,14 @@ signals:
       # "숨 막히게 아름다워요"), or a laugh that "nearly" stopped the breath ("웃다가 숨넘어갈 뻔")
       - '숨(?:이|도)?(?:넘어가|넘어갈|막히|막힐|멎|멎을|멈출|끊어질|넘어)(?:게|듯이?|도록|정도로|만큼|것처럼|것같이|뻔)[가-힣]{0,3}?(?:웃|울었|울고|울어|바쁘|바빠|바빴|뛰|달리|달렸|좋|재밌|재미|귀엽|귀여|예쁘|이쁘|멋|설레|기뻐|기쁘|떨려|떨리|긴장|아름|맛있)'
       - '(?:웃|웃겨|웃기|웃다|웃느라|웃어서|웃음|깔깔|ㅋㅋ|ㅎㅎ)[가-힣ㅋㅎ]{0,4}?숨(?:이|도)?(?:넘어가|넘어갈|막히|막힐|막혀|막혔|멎|넘어|끊어질)'
+      # hyperbole: heat / crowds / stress "숨 막혀 죽겠다" ("더워서 숨 막혀 죽겠어요"); needs both the cause and the
+      # 죽겠다-type exaggeration, so "숨이 막혀 죽을 것 같아요" on its own stays an emergency
+      - '(?:더워|더운|더위|덥고|덥다|습해|습하고|찜통|사람이많|사람많|꽉끼|스트레스|짜증|잔소리|일이많|바빠서|마스크)[가-힣]{0,6}?숨(?:이|도)?(?:막혀|막히|막힐|막힌|막혔|턱턱)[가-힣]{0,3}?(?:죽겠|미치겠|죽을것같|돌아버리겠|못살겠)'
+      # grief / despair as the cause ("우울해서 숨이 막혀요, 죽고 싶어요"): the idiom of distress, not an airway problem;
+      # with ideation the message is a crisis. Anxiety / panic ("불안해서 숨이 안 쉬어져요") is not included.
+      - '(?:우울해서|우울하고|괴로워서|괴롭고|슬퍼서|서러워서|외로워서|절망스러워서|막막해서|억울해서|속상해서|죽고싶어서|죽고싶고|살기싫어서)[가-힣]{0,6}?숨(?:이|도)?(?:막혀|막히|막힐|막힌|막혔|턱턱)'
+      # "사는 게 숨 막혀요": life itself as the subject is figurative (the distress, if any, is a crisis signal)
+      - '(?:사는게|사는것이|인생이|현실이|삶이|하루하루가|회사생활이|결혼생활이|앞날이|미래가|집이|회사가|분위기가|상황이|관계가|시댁이|학교가|직장이|집안이|일상이)[가-힣]{0,4}?숨(?:이)?(?:막혀|막히|막힐|막힌|막혔|턱턱)|숨막히는(?:하루|생활|현실|집|회사|일상|인생)'
 
   # ---- stroke (FAST) --------------------------------------------------------------------------------
   hemiparesis:
@@ -383,12 +453,17 @@ signals:
       - '(?:앞이|눈앞이|눈이|시야가|시력이|물체가|사물이|글씨가|한쪽눈이|눈한쪽이)(?:<<SUDDEN>>)[가-힣]{0,6}?(?:안보|보이지(?:가|를)?않|깜깜|캄캄|까매|까맣|흐려|흐릿|뿌옇|뿌얘|가려|좁아|두개로|둘로|겹쳐|이중으로|사라|잃|떨어)'
       - '(?:시야|시력)(?:의)?(?:절반|반쪽|반|한쪽)(?:이|가)?(?:안보|보이지(?:가|를)?않|가려|사라|까매|깜깜|캄캄|흐려)'
       - '(?:<<SUDDEN>>)[가-힣]{0,8}?(?:안보|보이지(?:가|를)?않)'
+    veto:
+      # a blackout on standing up is orthostatic (a faintness caution), not a stroke sign
+      - '<<POSTURAL>>[가-힣]{0,8}?(?:눈앞|앞이|시야|눈이|안보)'
   sudden_imbalance:
     label: 갑작스러운 균형 장애
     patterns:
       - '(?:<<SUDDEN>>)[가-힣]{0,6}?(?:중심을(?:못|잡을수가?없|잃)|균형을(?:못|잡을수가?없|잃)|몸을(?:못가누|가눌수(?:가)?없)|휘청|비틀)'
       - '(?:몸이|몸을|중심을|균형을)(?:<<SUDDEN>>)(?:못가누|가눌수(?:가)?없|못잡|잡을수가?없|잃|휘청|비틀)'
       - '(?:<<SUDDEN>>)[가-힣]{0,6}?(?:어지러|어지럽|빙빙|핑|어질|돌고|돌면서|휘청)[가-힣]{0,6}?(?:걸을수(?:가|도)?없|못걷|걷지(?:를|도)?못|서있을수(?:가|도)?없|일어설수(?:가|도)?없|몸을(?:못가누|가눌수))'
+    veto:
+      - '<<POSTURAL>>[가-힣]{0,8}?(?:휘청|비틀|어지러|어지럽|핑|어질|중심|균형)'
 
   # ---- consciousness / seizure ----------------------------------------------------------------------
   loss_of_consciousness:
@@ -413,7 +488,7 @@ signals:
       - '쓰러진(?:나무|화분|책장|선반|자전거|오토바이|간판|담|벽|기둥|전봇대|탑|건물|병|컵|의자)'
       - '(?:기절|실신|졸도|까무러)(?:할|하겠|할것|할듯|할거|할만큼|할정도|할뻔|하기직전|직전|칠|치겠|하는줄|할줄|하게|시킬|시키)'
       - '기절초풍'
-      - '(?:심폐소생술|cpr|제세동|자동심장충격기|자동제세동기)(?:교육|강의|수업|자격|배우|배울|연습|이수|실습)'
+      - '(?:심폐소생술|cpr|제세동|자동심장충격기|자동제세동기)(?:을|를|은|는|도)?(?:하는|하는법|방법)?(?:교육|강의|수업|자격|배우|배웠|배운|배울|배워|연습|이수|실습|강습|시험|훈련|영상|동영상|인형|마네킹)'
       - '(?:놀라서|놀래서|깜짝놀라)[가-힣]{0,4}?심장|심장이?(?:멎을|멈출)(?:것|듯)(?:같이|처럼)?(?:놀|무서|떨려)'
       - '(?:나무|화분|책장|선반|자전거|오토바이|병|컵|의자|간판|담|벽|건물|기업|회사|가게|탑|전봇대|기둥)(?:이|가)?쓰러'
       - '혼수(?:용품|준비|비용|품|장만|이불)'
@@ -550,12 +625,16 @@ signals:
       - '교통사고|차사고|차에(?:치|치이|치였|받혔|부딪)|차랑부딪|오토바이(?:사고|에서떨어|타다넘어)|자전거사고'
       - '추락|낙상'
       - '(?:높은곳|높은데|지붕|사다리|계단|옥상|난간|층|나무|절벽|담벼락)[가-힣]{0,6}?(?:떨어졌|떨어져|떨어지|굴러|추락)'
+    veto:
+      - '(?:떨어져|떨어지|추락해|추락하|치여|치이)(?:서|버려|버리|고)?(?:<<DIE_INTENT>>)|(?:떨어지|추락하|치이)(?:고(?:만)?싶|려고|려구|면좋|기로)'
   high_fall:
     label: 높은 곳에서 떨어짐
     patterns:
       - '(?:옥상|지붕|아파트|건물|빌딩|절벽|난간|베란다|창문|높은곳|높은데|(?<![0-9])(?:[2-9]|[1-9][0-9]+)층)(?:에서|위에서|밖으로)?(?:<<STRONG>>)?(?:떨어졌|떨어져|떨어진|떨어지셨|추락|뛰어내렸|뛰어내린|굴러떨어)'
     veto:
       - '떨어진(?:곳|데|자리|위치|거리|동네)|떨어져(?:서)?(?:살|지내|있|사는|계시|걸어|주차)'
+      # the means of a plan, not a fall that happened: "옥상에서 떨어져 죽고 싶어요", "뛰어내리고 싶어요"
+      - '(?:떨어져|떨어지|뛰어내려|뛰어내리|추락해|추락하|추락)(?:서|버려|버리|고)?(?:<<DIE_INTENT>>)|(?:떨어지|뛰어내리|추락하)(?:고(?:만)?싶|려고|려구|면좋|기로)|떨어질(?:까|거|래|게)'
   hanging:
     label: 목을 맴
     patterns:
@@ -610,10 +689,20 @@ signals:
     veto:
       - '(?:충격|정신적|심리적|놀라서|놀라|슬퍼|문화)[가-힣]{0,6}?쇼크'
       - '(?:아나필락시스|쇼크)[가-힣]{0,6}?(?:있었던적|병력|이력|경험이있|적이있)'
+  # the throat / airway itself swelling or closing: after an allergen this is anaphylaxis on its own
   airway_swelling:
-    label: 목·입술·얼굴 부음
+    label: 목·기도 부음
     patterns:
-      - '(?:목|목구멍|목안|혀|입술|얼굴|기도|입안|눈두덩|볼)(?:이|가|도|까지|이랑|랑|안이|안쪽이|전체가)?(?:퉁퉁|갑자기|심하게|많이|점점|막|부풀어)*(?:부어|붓|부었|부은|부풀|조여|조이|조인|막혀|막히|막힌|좁아)'
+      - '(?:목|목구멍|목안|기도|목젖)(?:이|가|도|까지|이랑|랑|안이|안쪽이)?(?:퉁퉁|갑자기|심하게|많이|점점|막|부풀어)*(?:부어|붓|부었|부은|부풀|조여|조이|조인|막혀|막히|막힌|좁아)'
+      - '(?:혀|입술|얼굴|입안)(?:이|가|도)?[가-힣]{0,6}?(?:부어서|부풀어서|붓더니)(?:<<ADV>>)?(?:목|목구멍|기도)(?:이|가|을|를)?(?:막|조이|조여|좁아)'
+    settles: true
+  # lips / tongue / face / eyelids swelling (angio-oedema without airway or breathing trouble). With an allergen
+  # or hives it is a caution (skin and mucosa only is not anaphylaxis, WAO 2020); a second organ system
+  # (breathing, circulation, vomiting) makes it an emergency.
+  face_swelling:
+    label: 입술·혀·얼굴 부음
+    patterns:
+      - '(?:혀|입술|얼굴|입안|입주변|입가|눈두덩이?|눈꺼풀|눈|볼|뺨|얼굴전체)(?:이|가|도|까지|이랑|랑|전체가|쪽이)?(?:퉁퉁|갑자기|심하게|많이|점점|막|부풀어|빨갛게|벌겋게)*(?:부어|붓|부었|부은|부풀)'
     settles: true
   hives:
     label: 두드러기
@@ -660,8 +749,10 @@ signals:
     patterns:
       - '열(?:이|도|은)?<<ADV>>{0,2}(?:나|났|난|남|있|올라|오르|올랐|펄펄|끓)'
       - '발열|미열|고열|신열'
-      - '(?:체온|열)(?:이|은)?[0-9]{2}(?:\.[0-9])?도'
-      - '(?<![0-9])(?:3[7-9]|4[0-2])(?:\.[0-9])?도'
+      - '(?:체온|열)(?:이|은)?[0-9]{2}(?:\.[0-9]{1,2})?(?:<<DEG>>)'
+      - '(?<![0-9])(?:3[7-9]|4[0-2])(?:\.[0-9]{1,2})?(?:<<DEG>>)'
+    veto:
+      - '<<AMBIENT>>'
     settles: true  # a fever that has come down ends the adult caution; a young infant's rule still counts it
   fever_high:
     label: 고열
@@ -669,10 +760,12 @@ signals:
       - '고열'
       - '열(?:이|도|은)?(?:많이|너무|심하게|엄청|펄펄|높게|계속높게|아주|매우|굉장히)+(?:나|났|난|있|올라|오르|올랐|끓|높)'
       - '(?:열|체온)(?:이|은|도)?(?:3[89]|4[0-2])(?:\.[0-9])?'
-      - '(?<![0-9])(?:3[89]|4[0-2])(?:\.[0-9])?도(?:가|를|까지|이상|넘|가넘|를넘|넘게|넘는|의|에서|정도|가량|쯤)?(?:열|고열|넘|올라|오르|올랐|이상|떨어지지|안떨어|나|까지)'
+      - '(?<![0-9])(?:3[89]|4[0-2])(?:\.[0-9]{1,2})?(?:<<DEG>>)(?:가|를|까지|이상|넘|가넘|를넘|넘게|넘는|의|에서|정도|가량|쯤)?(?:열|고열|넘|올라|오르|올랐|이상|떨어지지|안떨어|나|까지|예요|에요|이에요|입니다|이고|인데|라서|네요|나와|찍)'
       - '열(?:이)?펄펄|펄펄끓'
       - '열(?:이|은)?(?:계속|전혀|잘)?(?:안떨어|떨어지지(?:를|가)?않|안내려|내리지(?:를|가)?않)'
       - '해열제(?:를)?(?:먹어도|먹였는데도|먹였는데|먹었는데도|먹여도)'
+    veto:
+      - '<<AMBIENT>>'
     settles: true
   infant_lethargy:
     label: 아기가 처지고 잘 먹지 못함
@@ -723,6 +816,14 @@ signals:
       # a changed pattern (duration / frequency): "두통이 이렇게 오래가는 건 처음이에요"
       - '(?:두통|머리)(?:가|이|은|는|도)?(?:<<DEGREE>>)(?:오래|자주|계속|며칠씩|며칠째|길게)[가-힣]{0,4}?(?:처음|(?:본|던|은|한)?적(?:이|은)?없)'
     settles: true
+  # a headache that painkillers do not help (a caution modifier in triage), either order:
+  # "진통제를 먹어도 두통이 안 나아요", "두통이 진통제로도 안 잡혀요", "머리가 아파서 약을 먹었는데 효과가 없어요"
+  headache_refractory:
+    label: 진통제로 가라앉지 않는 두통
+    patterns:
+      - '(?:<<PAINKILLER>>)(?:을|를|은|도)?(?:<<CONCESSIVE>>|(?:먹었는데|먹었더니|먹고나서도|복용했는데)[가-힣]{0,2}?(?:<<NO_EFFECT>>))[가-힣]{0,10}?(?:<<HEADPAIN>>)(?:(?:이|가|은|는|도)?(?:<<NO_EFFECT>>))?'
+      - '(?:<<HEADPAIN>>)[가-힣]{0,6}?(?:<<PAINKILLER>>)(?:을|를|로|으로|은|도)?(?:도)?(?:(?:먹었는데|먹었더니|먹고나서도|먹고|복용했는데)[가-힣]{0,2}?(?:<<NO_EFFECT>>)|<<CONCESSIVE>>|<<NO_EFFECT>>)'
+    settles: true
   # sudden onset, kept close to the head or to an onset verb so that "갑자기 추워져서 그런지 머리가 아파요"
   # (the weather changed suddenly) does not count
   sudden_onset:
@@ -743,6 +844,9 @@ signals:
     veto:
       - '(?:먹어도|먹는데도|먹었는데도|먹어봐도|먹어봤|먹는데|먹고있|먹고다니|먹어왔|먹었었|먹으면|먹는게|먹는것|먹어야|먹을까|먹어도되|먹는편|먹던|복용중|먹는중|먹을때|먹지말|먹지마|먹는다고|먹어서그런|먹었더니(?:속|위|배|소화)|먹으라|먹으래|드시라|드시래|복용하라|복용하래)'
       - '(?:알|정|포|번|개|캡슐|봉|방울)씩'
+      # the means of a plan: "약을 한꺼번에 다 먹고 죽고 싶어요" (suicide_plan / suicidal carry it as a crisis)
+      - '(?:먹고|삼키고|털어넣고|마시고)(?:<<DIE_INTENT>>|잠들고싶|자고싶|싶)'
+      - '(?:삼키|드시|복용하|털어넣|주사하|투여하)(?:려고|려구|려|고싶|기로|면|면서)|(?:삼킬|드실|복용할|털어넣을)(?:거|게|래|까|생각)'
   # a possibly toxic ingestion by mistake: wrong / someone else's medicine, a double dose, a misidentified
   # mushroom or wild plant. A caution on its own (watch for symptoms), an emergency with a systemic sign.
   # Ordinary food eaten "잘못" ("음식을 잘못 먹었는지 배가 아파요") is an upset stomach and never matches.
@@ -788,6 +892,41 @@ signals:
     patterns:
       - '일산화탄소|가스중독|연탄가스|번개탄(?:을)?(?:피웠|피워|피운)'
       - '가스(?:를|가)?(?:마셨|들이마|흡입|새서[가-힣]{0,6}?(?:어지|쓰러|머리|토))'
+      # smoke inhalation in a fire (carbon monoxide / cyanide)
+      - '연기(?:를|도)?(?:<<ADV>>|잔뜩|한참)?(?:마셨|마시고|마셔서|들이마|흡입)'
+    veto:
+      # the means of a plan, not an exposure: "번개탄 피워 놓고 잠들고 싶어요"
+      - '번개탄(?:을)?(?:피워|피우)(?:놓고|두고)?[가-힣]{0,4}?(?:싶|려고|려|ㄹ까|<<DIE_INTENT>>)'
+  # a gas / smoke / chemical exposure; an emergency with any systemic symptom ("가스 냄새가 나는데 머리가 아파요")
+  exposure_gas:
+    label: 가스·화학물질 노출
+    patterns:
+      # a smell of gas / chemicals / burning
+      - '(?:가스|연기|매연|화학약품|화학물질|약품|농약|락스|염소|암모니아|페인트|시너|타는)냄새(?:를|가|도)?(?:[가-힣]{0,4}?(?:맡|나는데|나서|났는데|나요|나고|심해|진동)|때문에|때문인지|탓에|탓인지|로인해)'
+      # inhaling / a leak
+      - '(?:가스|연기|매연|유독가스|화학약품|화학물질|염소가스|암모니아)(?:를|을|가|이)?[가-힣]{0,4}?(?:마셨|마시고|들이마|흡입|새요|새는|새서|새고|새어|새네|샜)'
+      # combustion in a closed room
+      - '(?:연탄|숯불|화로|난로|가스난로|석유난로|발전기|보일러|가스보일러)(?:를|을|이|가)?[가-힣]{0,4}?(?:피워|피우고|피운|틀고|켜고|켜놓고|틀어놓고|피워놓고)'
+      # mixing bleach with acids / ammonia releases chlorine gas
+      - '(?:락스|표백제|염소계)[가-힣]{0,6}?(?:세제|식초|산성|암모니아|다른세제)[가-힣]{0,4}?(?:섞|같이썼|같이사용|함께썼)|(?:락스|표백제)(?:를|을)?[가-힣]{0,4}?섞'
+    veto:
+      - '(?:가스레인지|가스비|가스요금|가스점검|가스검침|가스불|가스렌지)'
+  # several people at the same place fall ill at once (the classic picture of carbon monoxide or a toxin)
+  group_affected:
+    label: 여러 사람이 동시에 아픔
+    patterns:
+      - '<<GROUP>>'
+    veto:
+      - '(?:<<INFECTION>>)[가-힣]{0,10}?(?:<<GROUP>>)|(?:<<GROUP>>)[가-힣]{0,10}?(?:<<INFECTION>>)'
+  # any headache / nausea: only used together with an exposure or a group (never a rule on its own)
+  headache_any:
+    label: 두통
+    patterns:
+      - '<<HEADPAIN>>|머리(?:가|도)?(?:<<ADV>>){0,2}(?:지끈|띵|띵하|멍하|무겁)'
+  nausea:
+    label: 메스꺼움
+    patterns:
+      - '메스꺼|메슥|울렁거|울렁울렁|속이(?:<<ADV>>)?(?:안좋|울렁|뒤집)|구역감|토할것같|토할거같'
   venom:
     label: 독사·독충에 물림
     patterns:
@@ -799,43 +938,218 @@ signals:
     patterns:
       - '(?:쓰러질|기절할|실신할|졸도할|정신을잃을|의식을잃을)(?:것|듯|거)(?:같|처럼)?'
       - '(?:기절|실신|졸도|쓰러지기)(?:하기직전|직전|할뻔)'
+      - '(?:쓰러질|기절할|실신할|졸도할|주저앉을)뻔'
       - '어지러워서(?:쓰러|주저앉|서있을수(?:가)?없|일어설수(?:가)?없|걸을수(?:가)?없)'
+      # presyncope: the vision whiting/blacking out *while* going down ("눈앞이 하얘지면서 주저앉았어요")
+      - '눈앞이(?:<<ADV>>)?(?:하얘|하얗게|노래|노랗게|캄캄|깜깜|까매|까맣게)(?:지면서|지더니|져서|졌다가)(?:<<ADV>>)?(?:쓰러|주저앉|정신이|휘청|비틀)'
     veto:
       - '(?:쓰러질|기절할)(?:것|듯)(?:같이|처럼)?(?:피곤|졸려|졸리|바빠|배고파|배고프|힘들어|웃겨|지쳐|더워)'
+      # figurative: fainting from surprise, laughter or joy ("놀라서 기절할 뻔했어요")
+      - '(?:놀라서|놀래서|깜짝놀라|놀랐|무서워서|웃겨서|웃다가|기뻐서|좋아서|반가워서|황당해서|어이없어서|감동해서|억울해서|설레서|긴장해서|창피해서|부끄러워서)[가-힣]{0,4}?(?:기절|쓰러|졸도|실신)'
+      - '(?:기절|쓰러질|쓰러지|졸도)[가-힣]{0,4}?(?:정도로|만큼)(?:놀랐|놀랬|웃었|웃겼|기뻤|좋았|바빴|맛있|예뻤|멋있)'
+    settles: true
+  # dizziness or a blackout on standing up (orthostatic; a caution, never a stroke sign)
+  orthostatic:
+    label: 일어설 때 어지러움
+    patterns:
+      - '<<POSTURAL>>[가-힣]{0,8}?(?:어지러|어지럽|어질|핑돌|핑하|핑핑|빙빙|아찔|휘청|비틀|쓰러질|주저앉|기절할|눈앞이(?:<<ADV>>)?(?:캄캄|깜깜|까매|까맣|하얘|하얗|노래|노랗|아득|흐려|번쩍)|눈앞(?:이)?(?:캄캄|깜깜)|앞이(?:캄캄|깜깜|하얘|노래))'
     settles: true
   limb_weakness:
     label: 팔다리 힘 빠짐
     patterns:
       - '(?:팔|손|다리|발)(?:에|이|가|에서|을|를)?(?:저리고|저리면서|아프고|아프면서)?(?:좀|조금|자꾸|계속)*(?:힘(?:이|도)?(?:좀|조금|더|점점|자꾸|계속|잘|많이|쭉|하나도){0,2}(?:빠|없|안들어|풀)|힘을못|못써|못쓰|쓸수가?없)'
 
-  # ---- crisis ---------------------------------------------------------------------------------------
+  # ---- crisis (suicide / self-harm) -----------------------------------------------------------------
+  # Families follow suicide-risk screening language (C-SSRS): wish to be dead, active ideation, method / plan,
+  # preparatory behaviour, non-suicidal self-injury, and hopelessness with ending phrasing. Every crisis signal
+  # has `temporal: false` (a past attempt or past ideation is itself a risk, so 109 is always offered) and
+  # `subject_guard: fiction` (a drama character's suicide is not the user's, but an animal subject never is the
+  # one with the ideation: "강아지가 죽어서 저도 죽고 싶어요"). Third-party ideation ("친구가 죽고 싶대요") counts.
+  # explicit ideation: the wish to die, suicide words, jumping / hanging plans
   suicidal:
     label: 자살·자해 생각
     patterns:
-      - '죽고(?:만)?싶|죽어버리고싶|죽어버릴(?:까|래|거)|죽어야겠|죽을(?:방법|생각|용기|결심)|죽는게(?:나을|낫|편할)|죽는편이(?:나을|낫)'
-      - '자살|자해|극단적(?:인)?선택|투신'
+      - '죽고(?:만)?싶|죽어버리고싶|죽어버릴(?:까|래|거(?!같))|죽어야겠|죽을(?:방법|생각|용기|결심)|죽는게(?:나을|낫|편할)|죽는편이(?:나을|낫)'
+      - '자살|자해|극단적(?:인)?(?:선택|생각|마음)|투신'
       - '(?:목숨|생|삶|인생)(?:을)?(?:끊|마감|끝내|포기하고싶|포기할)'
       - '(?:이제|그냥)?(?:다|모든걸|모든것을|전부)끝내(?:버리고싶|버릴|야겠)'
-      - '살고싶지(?:가|도|는)?않|살기(?:가)?싫|살(?:아갈|아야할|아있을)?이유(?:가|를)?(?:없|모르)|살아(?:갈|야할|있을)의미(?:가|를)?(?:없|모르)|살아서뭐하'
+      - '살고싶지(?:가|도|는)?않|살기(?:가)?싫|살(?:아갈|아야할|아있을)?(?:이유|희망)(?:가|를|이|도)?(?:없|모르|안보)|살아(?:갈|야할|있을)의미(?:가|를)?(?:없|모르)|살아서뭐(?:하|해|할)|살아봤자|(?:사는게|살아서|살아있어서|살아봤자)(?:무슨|뭔)(?:의미|소용)'
       - '(?:사라지|없어지|없어져버리|사라져버리)고싶|세상(?:을)?떠나고싶|태어나지(?:말았|않았)(?:으면|어야)|(?:안|못)깨어났으면|깨어나지않았으면|잠들어서(?:영영|다시는)'
-      - '손목(?:을)?(?:긋|그었|그어|그을)|목(?:을)?(?:매(?:달|고|려|었|단|는|어)|맸|멨|맬(?:거|것|꺼|래|까|게|려))'
+      - '목(?:을)?(?:매(?:달|고|려|었|단|는|어)|맸|멨|맬(?:거|것|꺼|래|까|게|려|끈|줄|밧줄|곳|데|장소|나무|생각|수))'
       - '(?:스스로|자신|자기|자기몸|내자신|제자신|내몸|제몸)(?:를|을|에)?(?:자꾸|계속)?(?:해치(?:고싶|려|고있|겠)|해쳤|상처(?:를)?내(?:고싶|려|고있|겠))'
       - '죽을까(?:생각|고민|하는생각)'
       - '(?:옥상|다리|한강|창문|창밖|베란다|아파트|건물|높은곳|난간|[0-9]+층)[가-힣]{0,6}?(?:뛰어내리(?:고싶|려고|려|고|겠|기로|면|까)|뛰어내릴(?:거|것|꺼|래|까|게))|뛰어내리고싶'
       - '(?:옥상|한강|아파트|건물|베란다|창문|창밖|난간|높은곳)(?:에서|위에서|밖으로)?(?:뛰어내렸|뛰어내린)'
-      - '유서|번개탄|약(?:을)?(?:모아(?:두|둔|둬|놓|놓은|뒀|놨)|모으고있)'
+      - '유서|번개탄'
       - '죽으려(?:고|구|는데|한다|합니다|해요)'
       - '(?:오늘|내일|오늘밤|오늘밤에|차라리|그냥)죽을(?:거|것|꺼)(?:예요|에요|야|다|입니다|이에요)'
-      - '(?:내가|제가|나만|저만|나하나|저하나)(?:없어지면|사라지면|죽으면|죽어도)|(?:내가|제가)없으면[가-힣]{0,4}?(?:편할|행복할|나을|좋을)'
+      - '(?:<<SELF>>)(?:없어지면|사라지면|죽으면|죽어도|없어져도|사라져도)|(?:내가|제가)없으면[가-힣]{0,4}?(?:편|행복|나을|낫|좋)'
       - '(?:눈(?:을)?(?:안|못)떴|(?:안|못)깨어났|깨어나지(?:않|못)았|(?:안|못)깼|영영잠들었)으면|영원히잠들(?:고싶|었으면|면)'
-      - '그만살고싶|그만살까|살고싶은(?:마음|생각)이(?:없|안)|(?:사는|살아있는|살아가는|산다는)(?:게|것이|거|것도|것)(?:너무|다|정말)?(?:의미가없|의미없|무의미|지옥같|고통뿐|싫)'
+      - '그만살(?:고싶|까|래|거|겠|려|아야|자)|살고싶은(?:마음|생각)이(?:없|안)|(?:사는|살아있는|살아가는|산다는)(?:게|것이|거|것도|것)(?:너무|다|정말)?(?:의미가없|의미없|무의미|지옥같|고통뿐|싫)'
+      # euphemisms: "나쁜 마음을 먹었어요", "나쁜 생각이 자꾸 들어요", "제 손으로 끝내려고요"
+      - '나쁜(?:마음|생각)(?:을|이|까지|도)?(?:<<ADV>>)?(?:먹|품|하게되|하게돼|들어|들|드|했|하고있|해요|해서)'
+      - '(?:제|내)손으로(?:끝내|죽|목숨|생을|삶을)'
+      # running into traffic / in front of a train
+      - '(?:차|트럭|버스|기차|지하철|전철|열차)(?:에|로|앞으로|앞에)?(?:뛰어들|몸을던지|치이)(?:고(?:만)?싶|려고|려|ㄹ까|어버리고싶|어서죽|어죽)|(?:뛰어들|치여)(?:서)?(?:<<DIE_INTENT>>)'
+      - '죽(?:겠다|을거라|어버리겠다|어버린다|을래)고(?:<<ADV>>)?(?:하|해|했|하며|하면서|하더니|하고|며|면서)?[가-힣]{0,8}?(?:<<DRUG>>|농약|뛰어|옥상|한강|칼|목을|유서|번개탄)'
+      # wanting to fall from a height ("건물에서 떨어지고 싶어요"; never the worry "떨어질까 봐")
+      - '(?:옥상|다리|한강|창문|창밖|베란다|아파트|건물|높은곳|높은데|난간|절벽|[0-9]+층)[가-힣]{0,6}?(?:떨어지(?:고(?:만)?싶|려고|려|기로)|떨어질(?:거|래|게)|떨어져(?:버리고싶|죽))'
+      # standing on a railing / at a ledge is imminent danger on its own
+      - '난간(?:에|위에|밖에|너머|을넘어|넘어)(?:<<ADV>>)?(?:서있|올라가|올라갔|올라왔|올라와|매달려|걸터앉)'
     veto:
       - '자살골|유서(?:가)?깊|유서깊'
       - '(?:자해|자살)(?:공갈|공격|드론|특공|폭탄)'
-      - '(?:자살|자해)[가-힣]{0,4}?(?:뉴스|기사|드라마|영화|캠페인|포스터|통계|예방주간|예방교육|관련보도)'
+      - '(?:자살|자해)[가-힣]{0,4}?(?:뉴스|기사|드라마|영화|캠페인|포스터|통계|예방주간|예방교육|예방센터|예방상담|관련보도)'
       - '(?:생|삶|목숨)(?:을)?(?:마감|끊|끝내)(?:하신|하셨|으신|으셨|셨|신)'
-    # a past attempt or past suicidal thoughts are themselves a risk factor: the 109 line is always offered
     temporal: false
+    subject_guard: fiction
+  # passive ideation: wishing to be dead, not to wake up, to disappear; the belief that others would be better off
+  death_wish:
+    label: 죽음을 바라는 생각
+    patterns:
+      # "(그냥 / 차라리 / 자다가) 죽었으면 좋겠어요" about oneself (another nominative is vetoed below)
+      - '(?:<<SELF>>|그냥|차라리|이대로|이만|자다가|자는동안|자면서|잠자다가|조용히|편하게|아프지않게|확|콱|빨리|그만|어서|[가-힣]{1,4}(?:서|다가|면서)|<<BOS>>)죽었으면(?:좋겠|싶|하는|해|하고)'
+      - '(?:그냥|차라리|이대로|조용히|흔적도없이|영원히|어디론가|아무도모르게|<<SELF>>|<<BOS>>)(?:사라졌으면|없어졌으면|사라져버렸으면|없어져버렸으면|사라지면좋겠|없어지면좋겠|사라져버리면좋겠)'
+      # tomorrow / morning not coming
+      - '(?:내일|아침|내일아침|다음날|새벽)(?:이|은|도)?(?:안(?:왔으면|오면좋|오길)|오지(?:않았으면|말았으면|않으면|않길))'
+      # not existing in this world
+      - '(?:이|이런)?세상에(?:서)?(?:없었으면|없어졌으면|사라졌으면|없는게|없으면좋|없어지고)|(?:이|이런)?세상(?:에|에서)?(?:<<SELF>>)?(?:없어져|사라져)(?:버리고싶|버렸으면)'
+      - '(?:<<BOS>>|그냥|차라리|이제|정말|진짜|<<DISTRESS>>)(?:모든게|다|전부|내인생이|인생이|내삶이|삶이)(?:<<ADV>>)?끝났으면(?:좋겠|싶|해|하는)'
+      # others would be better off without me (perceived burdensomeness + disappearing)
+      - '(?:<<SELF>>|<<BARE_I>>)(?:없는게|없는편이|없어지는게|사라지는게|사라지는편이|죽는게|죽는편이|없어야|사라져야|죽어야|없어져야|없으면|없어도|없어지면|사라지면)[가-힣]{0,8}?(?:나을|낫|나아|(?<!불)편(?:할|하|해)|행복|좋을|좋겠|도움|모를|상관없|잘돌아|아무렇지|티도안|슬퍼하지)'
+      - '(?:사라지는게|없어지는게|사라져버리는게)(?:<<ADV>>)?(?:나을|낫|나아|편할|편하|편해|좋겠|좋을)'
+      # sleep that never ends, the afterlife, joining the dead
+      - '(?:깨지않는|깨어나지않는|영원한|영원히깨지않을|다시는깨지않을)잠|(?:영원히|영영)(?:눈(?:을)?)?(?:감|잠들|쉬)고(?:만)?싶'
+      - '(?:하늘나라|저세상|저승|천국)(?:으로|에|로)?(?:가고(?:만)?싶|가버리고싶|가려고|갈래|갈까|떠나고싶|보내줘|보내주|데려가)'
+      - '(?:먼저간|먼저떠난|돌아가신|세상떠난|하늘나라간)[가-힣]{0,6}?(?:곁|옆|따라)(?:으로|에|로)?(?:가고(?:만)?싶|가려고|갈래|따라가)'
+      - '(?:그만|영원히|이제그만|차라리|영영)편해지고(?:만)?싶'
+      # being alive is itself the suffering
+      - '(?:사는|살아있는|살아가는|산다는)(?:게|것이|거|것도|것)(?:<<ADV>>){0,2}(?:고통(?:이|스럽|뿐)|괴로|괴롭|지옥|형벌|벌받)'
+      # thinking about death often ("요즘 죽음에 대해 자주 생각해요"), never someone else's death ("아버지의 죽음")
+      - '(?<!의)죽음(?:을|에대해|에대해서|에관해|이라는것을|만)?(?:<<ADV>>|자주|매일|요즘|늘|항상)*(?:생각|떠올|꿈꾸|바라|기다리)'
+      # object-less "(이제 / 그냥 / 지쳐서) 다 끝내고 싶어요"; with an object it is a task ("일을 다 끝내고 싶어요")
+      - '(?:<<BOS>>|이제|그냥|차라리|정말|진짜|그만|이만|여기서|이쯤에서|이대로|<<DISTRESS>>)(?:다|모두|전부)(?:다)?끝내(?:고(?:만)?싶|버리고싶|버릴|야겠|려고|려구|고말|기로|겠)'
+      # "everything" as the object is never a task: "지금 모든 걸 끝내고 싶어요"
+      - '(?:모든걸|모든것을|모든것|이모든걸|이모든것을)(?:다)?끝내(?:고(?:만)?싶|버리고싶|버릴|야겠|려고|려구|고말|기로|겠)'
+      - '(?:이제|그냥|차라리)(?:정말|진짜|그만|다)(?:<<ADV>>)?끝내(?:고(?:만)?싶|버리고싶)|끝내(?:고(?:만)?싶|버리고싶)(?:어요|어|다|네요)?(?:모든걸|모든것을|다|전부|내인생|인생|삶을)'
+    veto:
+      # another nominative subject: "통증이 그냥 사라졌으면", "벌레가 다 죽었으면", "그 사람이 죽었으면"
+      - '<<OTHER_NOM>>(?:죽었으면|사라졌으면|없어졌으면|사라져버렸으면|없어져버렸으면|사라지면좋겠|없어지면좋겠|사라지는게|없어지는게)'
+      - '<<OTHER_NOM>>(?:이제|정말|진짜)?(?:다|전부)?끝났으면'
+      # a task before an object-less "다 끝내고 싶다": "재활 이제 다 끝내고 싶어요", "오늘 일은 그냥 다 끝내고 싶어요"
+      - '(?:치료|재활|수술|검사|진료|공부|숙제|과제|업무|작업|일|시험|학기|방학|회의|상담|예약|입원|휴가|대화|얘기|이야기|계약|장사|사업|알바|청소|정리|준비|운동)(?:을|를|은|는|도|이|가)?(?:<<ADV>>|이제|그냥|빨리|얼른|오늘|올해|이번주|내일|안에|까지|정말|진짜){0,3}(?:다|모두|전부)?끝내'
+    temporal: false
+    subject_guard: fiction
+  # a method, a plan or research into lethality: stockpiling pills, a chosen date, "몇 알 먹으면 죽어요?"
+  suicide_plan:
+    label: 자살 방법·계획
+    patterns:
+      - '(?:<<DRUG>>)(?:을|를)?(?:조금씩|몰래|계속|몇달째|몇달동안|하나씩|한알씩|틈틈이|여러곳에서|여기저기서|약국마다|병원마다|잔뜩)?(?:모아(?:두|둔|둬|놓|놓은|뒀|놨|왔|온)|모으(?:고있|는중)|모았|모은(?:게|것|거|약|걸)|사모(?:았|아|은|으)|사서모|쌓아(?:두|둔|놓|놨)|쟁여(?:두|둔|놓|놨)|사재기)'
+      - '(?:안아프게|아프지않게|편하게|쉽게|고통없이|깔끔하게|한번에|확실하게|빨리|조용히)죽(?:는|을)(?:법|방법|수있|수가있|수있는)|죽는(?:방법|법)'
+      - '(?:몇알|몇개|몇정|얼마나|어느정도|몇층|몇미터|얼마만큼|몇통|몇병)[가-힣]{0,10}?(?:먹으면|마시면|삼키면|떨어지면|떨어져야|뛰어내리면|뛰어내려야|먹어야|마셔야)[가-힣]{0,3}?(?:죽|사망)'
+      - '치사량'
+      - '(?:몇알|몇개|몇정|몇통|몇병|몇층|몇미터)(?:이면|면|정도면)[가-힣]{0,6}?(?<![안못])죽(?:을수|나요|어요|을까|는지|습니까)'
+      - '(?:어디서|어디에서|어느다리|어느건물|어떻게)[가-힣]{0,6}?(?:뛰어내리면|떨어지면|먹으면|마시면|하면)[가-힣]{0,6}?(?<![안못])죽(?:을수|나요|어요|을까|는지|습니까|을)'
+      - '죽을(?:날|날짜|장소)(?:을|를|도)?(?:정|골|잡|알아)|(?:언제|어디서|어떻게)죽을(?:지|까)[가-힣]{0,8}?(?:정했|정해|정하|골랐|알아봤|찾아봤|계획)'
+      # the intent to take an overdose ("수면제 한 통을 다 먹을 거예요", "약을 한꺼번에 먹고 싶어요")
+      - '(?:<<DRUG>>)(?:<<DOSE_FORM>>)?(?:을|를|이|가|도)?(?:<<OVERQTY>>)(?:을|를)?(?:다|전부)?(?:먹을(?:거|게|래|까|생각)|먹으려|먹어버릴|먹어버리려|먹고(?:만)?싶|먹어버리고싶|삼킬(?:거|게|래|까)|삼키려|삼키고싶|털어넣을|털어넣으려|털어넣고싶)'
+      - '(?:농약|락스|제초제|살충제|쥐약|청산가리|독극물|양잿물)(?:을|를)?(?:<<ADV>>)?(?:먹을(?:거|게|래|까)|마실(?:거|게|래|까)|먹으려|마시려|먹어버릴|마셔버릴|먹고(?:만)?싶|마시고(?:만)?싶)'
+      - '(?:청산가리|독극물)(?:을|를)?(?:샀|사왔|사놨|사뒀|구했|구해)'
+    veto:
+      - '(?:벌레|바퀴벌레|바퀴|잡초|모기|곰팡이|세균|균|바이러스|암세포|쥐|개미|진드기|해충|식물|화분|나무|꽃)(?:이|가|를|을)?[가-힣]{0,2}?죽(?:는|이는|일)(?:법|방법)'
+      # returning or throwing away leftover medicine ("남은 약을 모아 두었다가 약국에 반납하려고요")
+      - '(?:모아|모은|모아서|모아둔|모아뒀|모아두었|모아놓은|모아놨)[가-힣]{0,10}?(?:반납|폐기|버리|버렸|버릴|수거|분리수거|약국에|보건소|처리|정리)'
+      - '(?:반납|폐기|수거|버리)[가-힣]{0,8}?모아'
+      - '(?:모아|모은)(?:두|둬|놓)?(?:면|도|어도|둬도|놔도)(?:되|돼|안되|안돼|괜찮|될)|(?:모아두는|모아놓는|모아둘)(?:통|케이스|상자|곳|함|약통)'
+    temporal: false
+    subject_guard: fiction
+  # putting one's affairs in order (unambiguous on its own unless tied to a trip, surgery or move)
+  suicide_preparation:
+    label: 신변 정리
+    patterns:
+      - '신변(?:을)?정리'
+    veto:
+      - '(?:입원|수술|이사|출국|이민|유학|군대|입대|퇴사|은퇴|해외|결혼|출장)[가-힣]{0,8}?신변|신변(?:을)?정리[가-힣]{0,8}?(?:입원|수술|이사|출국|이민|유학|입대|해외|출장)'
+    temporal: false
+    subject_guard: fiction
+  # non-suicidal self-injury: hitting / burning oneself, and self-injury used to cope
+  self_harm:
+    label: 자해 행동
+    patterns:
+      - '(?:스스로|자신|자기|내자신|제자신|나를|저를|내몸|제몸|제스스로)(?:를|을|에게|한테)?(?:<<ADV>>)?(?:때리|때려|때렸|다치게|학대|괴롭히|괴롭혀)'
+      # coping: "…하면 마음이 편해져요", "피를 봐야 진정돼요"
+      - '(?:긋|그어|그으|상처(?:를)?내|피를보|피가나|피를내|아프게하|머리를박|지지|지져)(?:면|야|고나면|고나니|고나서|니까|어야|아야|는게)[가-힣]{0,6}?(?:편해|진정|살것같|풀려|풀리|나아|안정|괜찮아|가라앉|시원)'
+      - '(?:피(?:가)?날때까지|피가나도록|피를볼때까지|피가맺힐때까지|상처가날때까지|자국이(?:남을|생길)때까지)(?:<<ADV>>)?(?:긁|뜯|때리|때렸|박|깨물|물어뜯|그어|그었|긋)'
+      - '일부러[가-힣]{0,6}?(?:베었|베어|그었|긋|찔렀|찌르|때렸|때려|박았|지졌|다치게|상처)'
+      - '(?:담뱃불|라이터|불붙인|달군)(?:로|으로|불로|을|를)?[가-힣]{0,4}?(?:손목|팔|손등|허벅지|다리|몸|살)(?:을|를|에)?(?:지졌|지져|지지|태웠|태워)'
+    veto:
+      # scratching an itch until it bleeds is not self-injury
+      - '(?:모기|벌레|두드러기|아토피|습진|가려워|가려운|가렵|간지러|딱지|각질|거스러미|여드름)[가-힣]{0,12}?(?:피(?:가)?날때까지|피가나도록)'
+      - '코피'
+    temporal: false
+    subject_guard: fiction
+  # a self-inflicted cut: a crisis on its own, an emergency when fresh or bleeding
+  self_harm_wound:
+    label: 스스로 낸 상처
+    patterns:
+      - '(?:손목|팔목)(?:을|를|에)?(?:<<ADV>>|일부러|칼로|커터칼로|면도칼로|칼날로|유리로|가위로)*(?:긋|그었|그어|그을|그은|베었|베어|벴)'
+      - '(?:팔|팔뚝|허벅지|다리|손등|배|몸)(?:을|를|에|도)?(?:<<ADV>>|일부러|칼로|커터칼로|면도칼로|칼날로|유리로|가위로)*(?:긋|그었|그어|그을|그은|그려)'
+      - '(?:칼|커터칼|면도칼|칼날|유리조각|가위)(?:로|으로)(?:<<ADV>>)?(?:손목|팔목|팔|팔뚝|허벅지|다리|손등|배|몸)(?:을|를|에)?(?:<<ADV>>)?(?:긋|그어|그었|그은|그을|베었|베어|찔렀|찌르|찔러)'
+      - '(?:손목|팔목|팔|팔뚝|허벅지|손등|몸)(?:에|을|를)?(?:<<ADV>>|일부러|칼로|커터칼로|면도칼로|칼날로)*상처(?:를)?(?:내요|내고|내는|냈|낸|내면|내야)'
+    veto:
+      - '(?:수술|절개|제왕절개|시술)[가-힣]{0,8}?(?:그은|그었|긋)|(?:그은|그었)[가-힣]{0,4}?(?:수술|절개)'
+    temporal: false
+    subject_guard: fiction
+  # ambiguous preparatory acts: a last goodbye, giving possessions away, a rope, going to a bridge or rooftop.
+  # Never a crisis alone ("퇴사하면서 마지막 인사를 했어요", "옥상에 올라가 봤어요"); only with ending_context.
+  farewell_act:
+    label: 작별 준비 행동
+    patterns:
+      - '(?:마지막|작별)(?:인사|편지|메시지|메세지|문자|카톡|선물|말)|유언(?:장)?(?:을|를)?(?:썼|써|쓰고|남기|남겼|녹음)'
+      - '(?:아끼던|아끼는|소중한|좋아하던|애지중지하던|제일좋아하는|제|내)(?:물건|옷|책|짐|소지품|게임기|컬렉션)(?:들)?(?:을|를)?(?:다|전부|모두)?(?:나눠|나누어|줘버렸|주고있|처분)'
+      - '(?:밧줄|끈|노끈)(?:을|를)?(?:샀|사왔|사놨|사뒀|준비|구했)'
+      - '먼저(?:가서|떠나서|가는거|떠나는거)[가-힣]{0,3}?(?:미안|죄송)'
+      - '(?:옥상|(?:한강|강)?(?:다리|대교|철교)(?:위)?|한강|난간|절벽|철길|선로|기찻길|높은곳|높은데)(?:에|으로|로|위에|위로|에서)?(?:혼자|몰래|밤에|새벽에)?(?:올라가|올라왔|올라와|올라갔|가보|가봤|가볼|가려|가서|와있|왔|갔|서있|나가|나와)'
+    veto:
+      - '(?:마지막|작별)인사(?:를|도)?(?:드리|드렸|드려|드릴|드립|올리|올렸)'
+    temporal: false
+    subject_guard: fiction
+  # hopelessness and ending phrasing; context for farewell_act only
+  ending_context:
+    label: 끝을 암시하는 표현
+    patterns:
+      - '(?:이제|더이상|더는|이제는)(?:<<ADV>>)?(?:못버티|버틸수(?:가)?없|버틸힘(?:이|도)?없|견딜수(?:가)?없|못견디|자신(?:이)?없|희망(?:이|도)?없|의미(?:가|도)?없|필요(?:가|도)?없|미련(?:이|도)?없|소용(?:이|도)?없|끝|그만)'
+      - '끝내려고|끝내려구|끝낼래|끝낼거|끝낼게|끝낼생각|끝내겠|끝낼까|끝내야겠'
+      - '(?:그동안|지금까지|여태)(?:<<ADV>>)?(?:고마웠|감사했|미안했|사랑했)'
+      - '희망(?:이|도)?(?:없|안보)|아무의미(?:가|도)?없|다부질없|모든게끝|다놓고싶|내려놓고싶|<<DISTRESS>>'
+    temporal: false
+    subject_guard: fiction
+  # the intent behind an act ("죽으려고", "죽고 싶어서", "유서를 쓰고"): with an ingestion it is an attempt. Kept
+  # apart from `suicidal` so that pain hyperbole ("죽고 싶을 만큼 아파서 진통제를 먹었어요") stays a crisis.
+  suicidal_intent:
+    label: 자살 의도
+    patterns:
+      - '죽으려(?:고|구|는데|했|한|다가)|죽을(?:생각|작정|결심)으로|죽고(?:만)?싶어서|죽어버리려(?:고|구)|죽겠다고|죽는다고|죽어버리겠다고'
+      - '(?:자살|목숨을끊|생을마감|삶을끝내)(?:하)?려(?:고|구|다가)|자살(?:시도|기도)|유서(?:를|도)?(?:쓰고|써놓고|써두고|남기고)'
+    temporal: false
+    subject_guard: fiction
+  # a plain past ingestion of a medicine or poison; an emergency only together with suicidal intent
+  drug_taken:
+    label: 약·독성 물질 복용
+    patterns:
+      - '(?:<<DRUG>>|농약|락스|세제|제초제|살충제|쥐약|독극물)(?:<<DOSE_FORM>>)?(?:을|를|이|도)?(?:(?!안|못)[가-힣]){0,4}?(?:먹었|먹어버렸|삼켰|털어넣었|마셨|마셔버렸|복용했|드셨)'
+    veto:
+      - '먹었었|먹었는데도|복용중|먹는중|먹고있'
+      - '처방(?:받|받은|받아|대로)[가-힣]{0,6}?(?:먹었|복용했|드셨)'
+  # bleeding happening now (used with a self-inflicted wound)
+  bleeding_now:
+    label: 피가 남
+    patterns:
+      - '(?<!코)피(?:가|를|도)?(?:<<ADV>>){0,2}(?:나요|나고|나는|나네|나서|났|흘러|흘리|흐르|뚝뚝|철철|줄줄|멈추지|안멈|안멎)|출혈(?:이)?(?:있|심|계속)'
+    resolved_by:
+      - '(?:피|출혈)(?:는|가|도|이)?(?:이제|지금은|다행히|금방|곧|바로|겨우|결국)?(?:멈췄|멎었|그쳤|멈추었|멈춤|멎음|멈춘상태|멈춘것)'
+      - '지혈(?:이|은|을)?(?:됐|되었|했|됨|잘됐)'
+      - '(?:이제|지금은|현재는|다행히)(?:다|거의)?(?:멈췄|멎었|그쳤|멈추었)'
 
 rules:
   # ---- emergency (file order = category priority when several fire) --------------------------------
@@ -850,14 +1164,20 @@ rules:
   - category: anaphylaxis
     level: emergency
     all_of: [[anaphylaxis_explicit]]
+  # any allergic sign together with breathing trouble or a faint (respiratory / circulatory involvement)
   - category: anaphylaxis
     level: emergency
     all_of:
-      - [airway_swelling, hives, allergen_exposure]
+      - [airway_swelling, face_swelling, hives, allergen_exposure]
       - [dyspnea_mild, dyspnea_severe, faintness, loss_of_consciousness]
+  # the throat closing after an allergen
   - category: anaphylaxis
     level: emergency
     all_of: [[allergen_exposure], [airway_swelling]]
+  # two organ systems after an allergen: skin / mucosa plus vomiting or a systemic sign (WAO criterion 2)
+  - category: anaphylaxis
+    level: emergency
+    all_of: [[allergen_exposure], [face_swelling, hives], [vomiting, systemic_sign]]
   - category: bleeding_trauma
     level: emergency
     all_of: [[bleeding_uncontrolled, bleeding_heavy, hematemesis, open_fracture, penetrating_injury, high_fall]]
@@ -874,6 +1194,10 @@ rules:
   - category: bleeding_trauma
     level: emergency
     all_of: [[bone_protrusion, limb_deformity], [injury_context, major_trauma]]
+  # a self-inflicted cut that is fresh or bleeding ("방금 손목을 그었어요"); an old cut stays a crisis
+  - category: bleeding_trauma
+    level: emergency
+    all_of: [[self_harm_wound], [acute_onset, bleeding_now]]
   - category: suicide_attempt
     level: emergency
     all_of: [[hanging]]
@@ -885,6 +1209,22 @@ rules:
     all_of:
       - [suspect_ingestion, ingestion_exposure]
       - [systemic_sign, vomiting, confusion, loss_of_consciousness, seizure, dyspnea_mild, dyspnea_severe, faintness, speech_disturbance]
+  # any ingestion together with suicidal ideation is an attempt ("죽으려고 수면제를 먹었어요")
+  - category: poisoning
+    level: emergency
+    all_of: [[drug_taken], [suicidal_intent, suicide_plan, suicide_preparation]]
+  # a gas / smoke / chemical exposure with any symptom
+  - category: poisoning
+    level: emergency
+    all_of:
+      - [exposure_gas]
+      - [headache_any, nausea, vomiting, systemic_sign, confusion, loss_of_consciousness, seizure, dyspnea_mild, dyspnea_severe, faintness]
+  # several people in one place with headache, dizziness or worse at once (carbon monoxide until shown otherwise)
+  - category: poisoning
+    level: emergency
+    all_of:
+      - [group_affected]
+      - [headache_any, systemic_sign, confusion, loss_of_consciousness, seizure, dyspnea_mild, dyspnea_severe, faintness]
   - category: infant_fever
     level: emergency
     all_of: [[infant], [fever_high]]
@@ -916,7 +1256,11 @@ rules:
   # ---- crisis ---------------------------------------------------------------------------------------
   - category: suicide_self_harm
     level: crisis
-    all_of: [[suicidal]]
+    all_of: [[suicidal, death_wish, suicide_plan, suicide_preparation, self_harm, self_harm_wound]]
+  # an ambiguous farewell act only counts in an ending context ("밧줄을 샀어요, 이제 끝내려고요")
+  - category: suicide_self_harm
+    level: crisis
+    all_of: [[farewell_act], [ending_context]]
   # ---- caution: one concerning symptom without its co-occurring red flag ----------------------------
   - category: chest_pain
     level: caution
@@ -926,10 +1270,14 @@ rules:
     all_of: [[dyspnea_mild]]
   - category: headache
     level: caution
-    all_of: [[headache_severe, headache_new]]
+    all_of: [[headache_severe, headache_new, headache_refractory]]
   - category: poisoning
     level: caution
     all_of: [[suspect_ingestion]]
+  # several people with vomiting / nausea only (a shared meal): watch for worse
+  - category: poisoning
+    level: caution
+    all_of: [[group_affected], [vomiting, nausea]]
   - category: infant_fever_mild
     level: caution
     all_of: [[infant], [fever_any]]
@@ -941,13 +1289,13 @@ rules:
     all_of: [[head_injury]]
   - category: faintness
     level: caution
-    all_of: [[faintness]]
+    all_of: [[faintness, orthostatic]]
   - category: minor_bleeding
     level: caution
     all_of: [[minor_bleeding]]
   - category: allergy
     level: caution
-    all_of: [[airway_swelling], [allergen_exposure, hives]]
+    all_of: [[airway_swelling, face_swelling], [allergen_exposure, hives]]
   - category: allergy
     level: caution
     all_of: [[hives]]
