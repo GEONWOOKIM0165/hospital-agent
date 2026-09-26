@@ -27,7 +27,14 @@ from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PORT = 8123
-INSTALL_HINT = 'pip install -e ".[studio]"   (langgraph-cli[inmem]==0.4.2)'
+# Exactly the lock (it includes the studio extra, langgraph-cli[inmem]==0.4.2), then the project
+# without re-resolving. A bare `pip install -e ".[studio]"` would pull post-cutoff releases.
+# One command per line: Windows PowerShell 5.1 has no `&&`.
+INSTALL_COMMANDS = (
+    "uv pip install -r requirements.lock.txt",
+    "uv pip install -e . --no-deps",
+)
+INSTALL_HINT = "\n".join(f"   {command}" for command in INSTALL_COMMANDS)
 
 
 def find_langgraph_cli() -> str | None:
@@ -82,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     cli = find_langgraph_cli()
     if cli is None:
         print("langgraph CLI를 찾을 수 없어요. 다음 명령으로 설치해 주세요:")
-        print(f"   {INSTALL_HINT}")
+        print(INSTALL_HINT)
         return 1
 
     command = build_command(cli, args.port, extra)
@@ -91,11 +98,12 @@ def main(argv: list[str] | None = None) -> int:
         subprocess.run(command, check=True, env=build_env(), cwd=ROOT)
     except FileNotFoundError:
         print("langgraph CLI를 실행할 수 없어요. 다음 명령으로 설치해 주세요:")
-        print(f"   {INSTALL_HINT}")
+        print(INSTALL_HINT)
         return 1
     except subprocess.CalledProcessError as exc:
         print(f"LangGraph Studio가 오류로 종료됐어요 (exit code {exc.returncode}).")
-        print('   의존성(pip install -e ".[studio]")과 .env 설정을 확인해 주세요.')
+        print("   .env 설정을 확인하고, 의존성은 다음 명령으로 다시 설치해 주세요:")
+        print(INSTALL_HINT)
         return exc.returncode or 1
     except KeyboardInterrupt:
         print("\nLangGraph Studio를 중지했어요.")

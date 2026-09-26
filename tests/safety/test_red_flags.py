@@ -310,7 +310,7 @@ def test_normalize_maps_back_to_original_positions():
 
 
 def test_screen_logs_no_raw_text_or_pii(caplog):
-    with caplog.at_level(logging.INFO, logger="main.safety.red_flags"):
+    with caplog.at_level(logging.DEBUG, logger="main.safety.red_flags"):
         screen("홍길동 010-1234-5678 가슴이 아프고 숨이 차요")
     joined = " ".join(r.getMessage() for r in caplog.records)
     assert "safety_screen" in joined and "emergency" in joined

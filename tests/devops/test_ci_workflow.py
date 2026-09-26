@@ -7,10 +7,23 @@ import re
 import pytest
 import yaml
 
-from tests.devops.dockertools import CI_WORKFLOW, COMPOSE_FILE
+from main.config import REPO_ROOT
+from tests.devops.dockertools import CI_WORKFLOW, COMPOSE_FILE, DOCKERFILE
 
-# Actions/majors that existed by the 2025-09-30 tech cutoff.
-ALLOWED_ACTIONS = {"actions/checkout@v4", "actions/setup-python@v5", "astral-sh/setup-uv@v6"}
+# Every action is pinned to the commit of a release published before the 2025-09-30 tech cutoff.
+# A floating tag (``@v4``) follows later backports: checkout@v4 resolved to a 2026 commit.
+# Verified with the GitHub API (release published_at / tag commit date):
+PINNED_ACTIONS = {
+    "actions/checkout": ("08eba0b27e820071cde6df949e0beb9ba4906955", "v4.3.0"),  # 2025-08-11
+    "actions/setup-python": ("a26af69be951a213d495a4c3e4e4022e16d87065", "v5.6.0"),  # 2025-04-24
+    "astral-sh/setup-uv": ("b75a909f75acd358c2196fb9a5f1299a9a8868a4", "v6.7.0"),  # 2025-09-14
+}
+# Last 3.11 release before the cutoff (2025-06-03; 3.11.14 is from 2025-10-09). "3.11" would pick
+# the newest 3.11.x in the runner manifest, i.e. a post-cutoff interpreter.
+PYTHON_VERSION = "3.11.13"
+USES_LINE = re.compile(
+    r"^\s*(?:-\s+)?uses:\s*(?P<action>[\w.-]+/[\w.-]+)@(?P<ref>\S+)\s*(?:#\s*(?P<comment>\S+))?\s*$"
+)
 
 
 @pytest.fixture(scope="module")
@@ -42,17 +55,33 @@ def test_read_only_token_and_no_secrets(workflow, text):
     assert "secrets." not in text
 
 
-def test_only_pre_cutoff_actions(workflow):
-    used = {step["uses"] for step in _steps(workflow) if "uses" in step}
-    assert used <= ALLOWED_ACTIONS, used - ALLOWED_ACTIONS
+def test_actions_are_pinned_to_pre_cutoff_release_commits(workflow, text):
+    used = [step["uses"] for step in _steps(workflow) if "uses" in step]
+    assert used and {u.split("@")[0] for u in used} <= set(PINNED_ACTIONS)
+    lines = [m for m in map(USES_LINE.match, text.splitlines()) if m]
+    assert len(lines) == len(used)  # every `uses:` line is in the pinned form
+    for m in lines:
+        sha, version = PINNED_ACTIONS[m["action"]]
+        assert m["ref"] == sha, f"{m['action']} must be pinned to the {version} commit, not {m['ref']!r}"
+        assert m["comment"] == version  # the human-readable version rides along as a comment
 
 
-def test_python_311_and_a_pinned_uv(workflow):
+def test_python_is_the_pinned_pre_cutoff_311_everywhere(workflow):
     steps = list(_steps(workflow))
     python = [s for s in steps if s.get("uses", "").startswith("actions/setup-python")]
-    assert python and all(str(s["with"]["python-version"]) == "3.11" for s in python)
-    uv = [s for s in steps if s.get("uses", "").startswith("astral-sh/setup-uv")]
-    assert uv and all(re.fullmatch(r"\d+\.\d+\.\d+", str(s["with"]["version"])) for s in uv)
+    assert python and all(str(s["with"]["python-version"]) == PYTHON_VERSION for s in python)
+    # the same interpreter as the Docker image and `uv venv` (which reads .python-version)
+    assert (REPO_ROOT / ".python-version").read_text(encoding="utf-8").strip() == PYTHON_VERSION
+    docker_arg = re.search(
+        r"^ARG PYTHON_VERSION=(\S+)$", DOCKERFILE.read_text(encoding="utf-8"), re.MULTILINE
+    )
+    assert docker_arg and docker_arg.group(1) == PYTHON_VERSION
+
+
+def test_uv_is_pinned_to_a_pre_cutoff_release(workflow):
+    uv = [s for s in _steps(workflow) if s.get("uses", "").startswith("astral-sh/setup-uv")]
+    # uv 0.8.22: released 2025-09-23
+    assert uv and all(str(s["with"]["version"]) == "0.8.22" for s in uv)
 
 
 def test_test_job_installs_from_the_lock_then_lints_tests_and_gates_on_eval(workflow):

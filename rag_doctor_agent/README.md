@@ -20,7 +20,7 @@
 .venv\Scripts\python -m rag_doctor_agent.manager_cli "홍길동 선생님 예약 중단"
 .venv\Scripts\python -m rag_doctor_agent.manager_cli "센터장 다음 교수 다음 전문의 순으로"
 
-# 인덱스 생성·저장 (임베딩 재사용용, 선택) — dataag_index (RAG_DATA_DIR 설정 시 <RAG_DATA_DIR>\index) 에 저장되고 에이전트가 재사용
+# 인덱스 생성·저장 (임베딩 재사용용, 선택) — data\rag_index (RAG_DATA_DIR 설정 시 <RAG_DATA_DIR>\index) 에 저장되고 에이전트가 재사용
 .venv\Scripts\python -m rag_doctor_agent.ingest --embedder hashing
 
 # HTTP 서버 (포트 5001)
@@ -36,5 +36,5 @@
 | `OPENAI_API_KEY` | 있으면 LLM 선택·임베딩 사용, 없으면 규칙 + BM25 |
 | `CHAT_MODEL` / `EMBED_MODEL` | 기본 `gpt-4.1-mini` / `text-embedding-3-small` |
 | `RAG_DATA_DIR` | 외부 의료진 코퍼스(`*.json`, `*.jsonl`)와 `index/` 폴더 위치. 없으면 `data/sample/doctors.json` |
-| `TOP_K` | 추천 인원 (기본은 `rules.yaml` 의 `top_k`) |
+| `TOP_K` | 단독 실행 시 추천 인원 (기본은 `rules.yaml` 의 `top_k`). 메인 앱(CLI/API/Studio)은 3명 고정이라 읽지 않습니다 |
 | `RAG_A2A_TOKEN` | 설정 시 `/a2a/process` 에 `Authorization: Bearer <token>` 필요 |

@@ -521,7 +521,7 @@ class RedFlagScreener:
         assessment = SafetyAssessment(
             level=level, category=categories[0], matched=matched, categories=categories
         )
-        logger.info(
+        logger.debug(
             "safety_screen level=%s category=%s signals=%s",
             assessment.level,
             assessment.category,

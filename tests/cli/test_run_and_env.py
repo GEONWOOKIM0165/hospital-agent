@@ -82,6 +82,36 @@ def test_subprocess_failures_are_friendly(monkeypatch, capsys, exc, code, messag
     assert message in capsys.readouterr().out
 
 
+LOCKED_INSTALL = ("uv pip install -r requirements.lock.txt", "uv pip install -e . --no-deps")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [None, FileNotFoundError("langgraph"), subprocess.CalledProcessError(2, ["langgraph"])],
+    ids=["cli-missing", "cli-not-runnable", "studio-failed"],
+)
+def test_every_install_hint_installs_exactly_the_lock(monkeypatch, capsys, failure):
+    # A bare `pip install -e ".[studio]"` re-resolves everything and pulls post-cutoff releases.
+    monkeypatch.setattr(run, "find_langgraph_cli", lambda: None if failure is None else "langgraph")
+
+    def fake_run(*_args, **_kwargs):
+        raise failure
+
+    monkeypatch.setattr(run.subprocess, "run", fake_run)
+    assert run.main([]) != 0
+    out = capsys.readouterr().out
+    lines = [line.strip() for line in out.splitlines()]
+    assert all(cmd in lines for cmd in LOCKED_INSTALL), out  # one command per line (PowerShell 5.1: no &&)
+    assert lines.index(LOCKED_INSTALL[0]) < lines.index(LOCKED_INSTALL[1])
+    assert ".[studio]" not in out
+
+
+def test_the_lock_the_hint_installs_contains_the_studio_cli():
+    lock = (REPO_ROOT / "requirements.lock.txt").read_text(encoding="utf-8")
+    assert re.search(r"^langgraph-cli==0\.4\.2$", lock, re.MULTILINE)
+    assert "--extra studio" in lock.splitlines()[1]
+
+
 def test_korean_output_does_not_crash_on_a_code_page_without_hangul(monkeypatch):
     buffer = io.BytesIO()
     stream = io.TextIOWrapper(buffer, encoding="cp1252")  # e.g. a Western-European Windows pipe
@@ -122,6 +152,94 @@ def _documented_keys() -> set[str]:
 def test_every_setting_is_documented():
     missing = {name.upper() for name in Settings.model_fields} - _documented_keys()
     assert not missing, f"add to .env.example: {sorted(missing)}"
+
+
+# The application: what `python -m main.server.main`, the CLI and Studio run (not dev/ tooling, not the
+# standalone rag_doctor_agent tools).
+APP_SOURCES = ("main", "graph.py", "run.py", "chat_interface.py")
+UNUSED_NOTE = "현재 미사용"
+
+
+def _app_code() -> str:
+    texts = []
+    for name in APP_SOURCES:
+        path = REPO_ROOT / name
+        files = sorted(path.rglob("*.py")) if path.is_dir() else [path]
+        texts += [f.read_text(encoding="utf-8") for f in files if f.name != "config.py"]
+    return "\n".join(texts)
+
+
+def _settings_read_by_the_app() -> set[str]:
+    """Settings fields some app code reads (``x.field``) or that a Settings property/method uses."""
+    app = _app_code()
+    config = (REPO_ROOT / "main" / "config.py").read_text(encoding="utf-8")
+    return {
+        name
+        for name in Settings.model_fields
+        if re.search(rf"\.{name}\b", app) or re.search(rf"\bself\.{name}\b", config)
+    }
+
+
+def _example_entries() -> dict[str, tuple[bool, list[str]]]:
+    """``{KEY: (active, comment lines directly above it)}`` for every KEY= line, set or commented out."""
+    entries: dict[str, tuple[bool, list[str]]] = {}
+    comments: list[str] = []
+    for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^(#?)\s*([A-Z][A-Z0-9_]*)=", line)
+        if match:
+            entries[match.group(2)] = (not match.group(1), comments)
+            comments = []
+        elif line.startswith("#"):
+            comments.append(line)
+        else:
+            comments = []
+    return entries
+
+
+def test_settings_the_app_never_reads_are_not_offered_as_live_options():
+    # TOP_K / APP_ENV looked like knobs but changed nothing (build_deps fixes top_k=3; app_env is read by
+    # no code path). Such settings stay documented (v1 .env files still parse) but commented out and
+    # marked, so nobody tunes a dead value.
+    read = {name.upper() for name in _settings_read_by_the_app()}
+    unused = {name.upper() for name in Settings.model_fields} - read
+    assert {"TOP_K", "APP_ENV"} <= unused  # the measured state at the time of writing
+    entries = _example_entries()
+    for key in sorted(unused):
+        active, comments = entries[key]
+        assert not active, f"{key} has no effect on the app but is set in .env.example"
+        assert any(UNUSED_NOTE in line for line in comments), f"{key}: say '{UNUSED_NOTE}' right above it"
+
+
+def test_every_active_example_setting_is_read_by_the_app():
+    import main.server.main as server
+
+    read = {name.upper() for name in _settings_read_by_the_app()}
+    external = {key for key in _documented_keys() if key.startswith("LANGSMITH_")}  # read by langsmith
+    server_env = {server.SESSION_MAX_ENTRIES_ENV, server.SESSION_IDLE_TTL_ENV}  # os.environ in the server
+    active = {key for key, (is_active, _) in _example_entries().items() if is_active}
+    assert active <= read | external | server_env, sorted(active - read - external - server_env)
+
+
+def test_v1_hybrid_alpha_is_explained_not_offered():
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    assert "HYBRID_ALPHA" not in _documented_keys()  # not a setting any more
+    assert re.search(r"^#.*HYBRID_ALPHA.*RRF", text, re.MULTILINE)  # but old .env files get an answer
+    assert "HYBRID_ALPHA" not in _app_code()
+
+
+def test_server_session_limits_are_documented_with_their_defaults():
+    import main.server.main as server
+
+    lines = ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
+    values = {}
+    for line in lines:
+        match = re.match(r"^#?\s*(SESSION_[A-Z_]+)=(.*)$", line)
+        if match:
+            values[match.group(1)] = match.group(2)
+    assert values == {
+        server.SESSION_MAX_ENTRIES_ENV: str(server.DEFAULT_SESSION_MAX_ENTRIES),
+        server.SESSION_IDLE_TTL_ENV: str(server.DEFAULT_SESSION_IDLE_TTL_S),
+    }
 
 
 def test_required_groups_and_no_password():

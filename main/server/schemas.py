@@ -22,7 +22,10 @@ class ChatRequest(BaseModel):
     session_id: str | None = Field(
         default=None,
         pattern=SESSION_ID_PATTERN,
-        description="이어서 대화할 세션 ID. 비우면 서버가 새로 발급합니다.",
+        description=(
+            "이어서 대화할 세션 ID(이전 응답의 session_id). 비우거나 서버가 발급하지 않은(또는 만료된) ID를 "
+            "보내면 새 세션이 시작되고, 새 ID가 응답의 session_id로 돌아옵니다."
+        ),
     )
 
     @field_validator("session_id", mode="before")

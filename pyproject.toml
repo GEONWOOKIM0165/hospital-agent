@@ -1,5 +1,7 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+# Exact pre-cutoff pins (setuptools 80.9.0 = the lock's, 2025-05-27; wheel 0.45.1, 2024-11-23, has no
+# dependencies): an isolated `pip install .` would otherwise build with whatever PyPI serves today.
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
 build-backend = "setuptools.build_meta"
 
 [project]

@@ -41,18 +41,20 @@ def test_sqlite_checkpointer_survives_restart_and_is_closed_on_shutdown(settings
     persistent = settings.model_copy(update={"checkpointer": f"sqlite:{db}"})
 
     with TestClient(create_app(persistent, configure_logging=False)) as c:
-        c.post("/chat", json={"message": "예약하고 싶어요", "session_id": "keep"})
+        keep = c.post("/chat", json={"message": "예약하고 싶어요"}).json()["session_id"]
         conn = c.app.state.service.checkpointer.conn
     with pytest.raises(sqlite3.ProgrammingError):
         conn.execute("select 1")  # closed by the lifespan
 
     with TestClient(create_app(persistent, configure_logging=False)) as c:  # "restart"
-        info = c.get("/sessions/info/keep", headers=ADMIN)
+        info = c.get(f"/sessions/info/{keep}", headers=ADMIN)
         assert info.status_code == 200
         assert info.json()["session_info"]["message_count"] == 2
         assert c.get("/sessions/list", headers=ADMIN).json()["sessions"] == []  # registry is per process
-        body = c.post("/chat", json={"message": "무릎이 아파요", "session_id": "keep"}).json()
+        body = c.post("/chat", json={"message": "무릎이 아파요", "session_id": keep}).json()
+        assert body["session_id"] == keep  # an issued id resumes its persisted conversation
         assert body["reservation_info"]["action"] == "create"
+        assert c.get("/sessions/list", headers=ADMIN).json()["sessions"] == [keep]
 
 
 def test_turns_of_one_session_never_run_concurrently(make_app, make_service):
@@ -73,12 +75,13 @@ def test_turns_of_one_session_never_run_concurrently(make_app, make_service):
             with guard:
                 active[session_id] -= 1
 
-    service.send = slow_send
     results = []
     with TestClient(make_app(service=service)) as c:
+        same = c.post("/chat", json={"message": "처음 왔어요"}).json()["session_id"]
+        service.send = slow_send
 
         def hit(message):
-            results.append(c.post("/chat", json={"message": message, "session_id": "same"}).status_code)
+            results.append(c.post("/chat", json={"message": message, "session_id": same}).status_code)
 
         threads = [
             threading.Thread(target=hit, args=(m,)) for m in ("안녕하세요", "고마워요", "예약하고 싶어요")
@@ -87,10 +90,10 @@ def test_turns_of_one_session_never_run_concurrently(make_app, make_service):
             t.start()
         for t in threads:
             t.join()
-        history = service.history("same")
+        history = service.history(same)
     assert results == [200, 200, 200]
-    assert peak["same"] == 1
-    assert [h["role"] for h in history] == ["user", "assistant"] * 3
+    assert peak == {same: 1}
+    assert [h["role"] for h in history] == ["user", "assistant"] * 4
 
 
 # --------------------------------------------------------------------------------------
@@ -114,18 +117,19 @@ def test_registry_is_bounded_and_forgets_the_least_recently_active():
     reg.open("c", "t4")
     assert [s.session_id for s in reg.summaries()] == ["a", "c"]
     assert reg.get("b") is None
+    assert reg.drain_evicted() == ["b"]  # queued so the server can delete b's conversation state
 
 
-def test_turn_lock_outlives_eviction_and_removal_of_its_record():
+def test_turn_lock_outlives_removal_of_its_record_and_blocks_eviction():
     # A request still running (or waiting) for "a" holds this lock; forgetting the record must not
     # let a newcomer for "a" get a fresh lock and run a second turn concurrently.
     reg = SessionRegistry(max_entries=1)
     lock = reg.lock_for("a")
     reg.open("a", "t1")
-    reg.open("b", "t2")  # evicts a's record
-    assert reg.get("a") is None and reg.lock_for("a") is lock
+    reg.open("b", "t2")  # over the cap, but a is in use: its record (and thread) is kept
+    assert reg.get("a") is not None and reg.lock_for("a") is lock
     reg.remove("a")
-    assert reg.lock_for("a") is lock
+    assert reg.get("a") is None and reg.lock_for("a") is lock
     assert reg.lock_for("b") is not lock
     del lock
     gc.collect()
@@ -149,16 +153,17 @@ def test_delete_waits_for_a_running_turn_and_leaves_no_ghost_session(make_app, m
         order.append("reset")
         real_reset(session_id)
 
-    service.send, service.reset = slow_send, spy_reset
     deleted: dict = {}
     with TestClient(make_app(service=service)) as c:
+        d1 = c.post("/chat", json={"message": "처음 왔어요"}).json()["session_id"]
+        service.send, service.reset = slow_send, spy_reset
         chat = threading.Thread(
-            target=lambda: c.post("/chat", json={"message": "안녕하세요", "session_id": "d1"})
+            target=lambda: c.post("/chat", json={"message": "안녕하세요", "session_id": d1})
         )
         chat.start()
         assert started.wait(5)
         delete = threading.Thread(
-            target=lambda: deleted.update(resp=c.delete("/sessions/delete/d1", headers=ADMIN))
+            target=lambda: deleted.update(resp=c.delete(f"/sessions/delete/{d1}", headers=ADMIN))
         )
         delete.start()
         time.sleep(0.2)
@@ -168,7 +173,7 @@ def test_delete_waits_for_a_running_turn_and_leaves_no_ghost_session(make_app, m
         delete.join(10)
         assert deleted["resp"].status_code == 200
         assert order == ["turn", "reset"]
-        assert c.get("/sessions/info/d1", headers=ADMIN).status_code == 404
+        assert c.get(f"/sessions/info/{d1}", headers=ADMIN).status_code == 404
         assert c.get("/sessions/list", headers=ADMIN).json()["sessions"] == []
 
 
@@ -184,7 +189,7 @@ def test_stream_always_ends_even_when_the_turn_dies_with_a_base_exception(
 
     service.send = die
     with TestClient(make_app(service=service)) as c:
-        resp = c.post("/chat/stream", json={"message": "안녕하세요", "session_id": "dead"})
+        resp = c.post("/chat/stream", json={"message": "안녕하세요"})
     for thread in threading.enumerate():
         if thread.name == "chat-stream-turn":
             thread.join(5)

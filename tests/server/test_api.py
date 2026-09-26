@@ -41,15 +41,23 @@ def reservations_of(repo):
     return repo.list_reservations(patient.patient_id) if patient else []
 
 
-def reach_confirmation(client: TestClient, sid: str = "s1") -> list[dict]:
+def new_session(client: TestClient, message: str = "안녕하세요") -> str:
+    """Session ids are issued by the server: the first turn (no id) returns the one to reuse."""
+    return post(client, message)["session_id"]
+
+
+def reach_confirmation(client: TestClient) -> tuple[str, list[dict]]:
+    first = post(client, "예약하고 싶어요")
+    sid = first["session_id"]
     bodies = [
-        post(client, "예약하고 싶어요", sid),
+        first,
         post(client, f"{NAME} {PHONE} 무릎이 아파요", sid),
         post(client, "1번", sid),
         post(client, "2번", sid),
     ]
     assert bodies[-1]["pending_confirmation"] is True
-    return bodies
+    assert {b["session_id"] for b in bodies} == {sid}
+    return sid, bodies
 
 
 # --------------------------------------------------------------------------------------
@@ -90,19 +98,22 @@ def test_blank_session_id_means_new_session_like_v1(client):
     assert re.fullmatch(r"[0-9a-f]{32}", body["session_id"])
 
 
-def test_client_session_id_is_kept(client):
-    assert post(client, "안녕하세요", session_id="web_client-01")["session_id"] == "web_client-01"
+def test_issued_session_id_is_kept_and_a_never_issued_one_is_replaced(client):
+    sid = new_session(client)
+    assert post(client, "고마워요", session_id=sid)["session_id"] == sid
+    replaced = post(client, "안녕하세요", session_id="web_client-01")["session_id"]
+    assert re.fullmatch(r"[0-9a-f]{32}", replaced) and replaced not in (sid, "web_client-01")
 
 
 def test_interrupt_then_resume_across_two_requests_books_only_after_yes(client, repo):
-    bodies = reach_confirmation(client)
+    sid, bodies = reach_confirmation(client)
     waiting = bodies[-1]
     assert waiting["response_kind"] == "confirmation"
     assert waiting["options"] == ["예", "아니오"]
     assert "확정할까요" in waiting["response"]
     assert reservations_of(repo) == []  # nothing written while the graph waits at interrupt()
 
-    done = post(client, "예", "s1")
+    done = post(client, "예", sid)
     assert done["success"] is True and done["pending_confirmation"] is False
     assert "완료" in done["response"]
     info = done["reservation_info"]
@@ -112,27 +123,30 @@ def test_interrupt_then_resume_across_two_requests_books_only_after_yes(client, 
 
 
 def test_declining_at_confirmation_writes_nothing(client, repo):
-    reach_confirmation(client)
-    body = post(client, "아니요", "s1")
+    sid, _ = reach_confirmation(client)
+    body = post(client, "아니요", sid)
     assert body["pending_confirmation"] is False
     assert body["reservation_info"]["step"] == "choose_slot"
     assert reservations_of(repo) == []
 
 
 def test_sessions_are_isolated(client):
-    reach_confirmation(client, "alice")
-    other = post(client, "안녕하세요", "bob")
-    assert other["pending_confirmation"] is False
-    assert post(client, "예", "alice")["reservation_info"]["status"] == "completed"
+    alice, _ = reach_confirmation(client)
+    bob = new_session(client)
+    other = post(client, "예", bob)
+    assert other["session_id"] == bob and other["pending_confirmation"] is False
+    assert post(client, "예", alice)["reservation_info"]["status"] == "completed"
 
 
 def test_no_raw_phone_or_name_in_any_chat_or_admin_response(client):
     texts = []
+    sid = None
     for message in ("예약하고 싶어요", f"{NAME} {PHONE} 무릎이 아파요", "1번", "2번", "예"):
-        resp = client.post("/chat", json={"message": message, "session_id": "pii"})
+        resp = client.post("/chat", json={"message": message, **({"session_id": sid} if sid else {})})
+        sid = resp.json()["session_id"]
         texts.append(resp.text)
     texts.append(client.post("/chat", json={"message": f"{NAME} {PHONE_DIGITS} 예약 확인해 주세요"}).text)
-    texts.append(client.get("/sessions/info/pii", headers=ADMIN).text)
+    texts.append(client.get(f"/sessions/info/{sid}", headers=ADMIN).text)
     texts.append(client.get("/sessions/list", headers=ADMIN).text)
     for text in texts:
         assert_no_raw_pii(text)
@@ -153,7 +167,7 @@ def test_service_level_failure_is_a_200_with_success_false(client):
         raise RuntimeError("graph exploded")
 
     service.graph.invoke = broken_invoke
-    body = post(client, "안녕하세요", "broken")
+    body = post(client, "안녕하세요")
     assert body["success"] is False
     assert body["error"] == "internal_error" and body["error_step"] == "graph"
     assert "graph exploded" not in json.dumps(body, ensure_ascii=False)
@@ -205,10 +219,10 @@ def test_422_bodies_never_echo_the_rejected_input(client):
 # --------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("get", "/sessions/list"), ("get", "/sessions/info/s1"), ("delete", "/sessions/delete/s1")],
+    [("get", "/sessions/list"), ("get", "/sessions/info/{sid}"), ("delete", "/sessions/delete/{sid}")],
 )
 def test_admin_routes_require_the_token(client, method, path):
-    post(client, "안녕하세요", "s1")
+    path = path.format(sid=new_session(client))
     call = getattr(client, method)
     assert call(path).status_code == 401
     assert call(path, headers={"X-Admin-Token": "wrong"}).status_code == 401
@@ -231,21 +245,21 @@ def test_auth_is_checked_before_path_validation(client):
 
 
 def test_session_list_has_ids_and_timestamps_only(client):
-    post(client, "안녕하세요", "s1")
-    post(client, "예약하고 싶어요", "s2")
-    post(client, "고마워요", "s1")
+    s1 = new_session(client, "안녕하세요")
+    s2 = new_session(client, "예약하고 싶어요")
+    post(client, "고마워요", s1)
     body = client.get("/sessions/list", headers=ADMIN).json()
     assert body["active_sessions"] == 2
-    assert body["sessions"] == ["s2", "s1"]  # least recently active first
+    assert body["sessions"] == [s2, s1]  # least recently active first
     by_id = {d["session_id"]: d for d in body["details"]}
-    assert by_id["s1"] == {"session_id": "s1", "created_at": FROZEN_TS, "last_seen": FROZEN_TS, "turns": 2}
-    assert by_id["s2"]["turns"] == 1
+    assert by_id[s1] == {"session_id": s1, "created_at": FROZEN_TS, "last_seen": FROZEN_TS, "turns": 2}
+    assert by_id[s2]["turns"] == 1
 
 
 def test_session_info_is_the_masked_snapshot(client):
-    reach_confirmation(client, "s1")
-    body = client.get("/sessions/info/s1", headers=ADMIN).json()
-    assert body["session_id"] == "s1"
+    sid, _ = reach_confirmation(client)
+    body = client.get(f"/sessions/info/{sid}", headers=ADMIN).json()
+    assert body["session_id"] == sid
     info = body["session_info"]
     assert info["pending_confirmation"] is True
     assert info["message_count"] == 7  # the confirmation question joins the history on resume
@@ -260,14 +274,16 @@ def test_unknown_sessions_are_404(client):
 
 
 def test_delete_removes_state_and_registry_entry(client):
-    reach_confirmation(client, "s1")
-    resp = client.delete("/sessions/delete/s1", headers=ADMIN)
-    assert resp.json() == {"message": "세션이 삭제되었습니다", "session_id": "s1"}
-    assert client.get("/sessions/info/s1", headers=ADMIN).status_code == 404
+    sid, _ = reach_confirmation(client)
+    resp = client.delete(f"/sessions/delete/{sid}", headers=ADMIN)
+    assert resp.json() == {"message": "세션이 삭제되었습니다", "session_id": sid}
+    assert client.get(f"/sessions/info/{sid}", headers=ADMIN).status_code == 404
     assert client.get("/sessions/list", headers=ADMIN).json()["sessions"] == []
-    fresh = post(client, "예", "s1")  # same id starts over: nothing is pending any more
-    assert fresh["pending_confirmation"] is False
-    assert client.get("/sessions/info/s1", headers=ADMIN).json()["session_info"]["message_count"] == 2
+    fresh = post(client, "예", sid)  # a deleted id is never revived: a new session, nothing pending
+    assert fresh["session_id"] != sid and fresh["pending_confirmation"] is False
+    assert client.get(f"/sessions/info/{sid}", headers=ADMIN).status_code == 404
+    info = client.get(f"/sessions/info/{fresh['session_id']}", headers=ADMIN).json()
+    assert info["session_info"]["message_count"] == 2
 
 
 # --------------------------------------------------------------------------------------
@@ -324,15 +340,17 @@ def test_wildcard_cors_origin_is_ignored(make_app, settings):
 # --------------------------------------------------------------------------------------
 # /chat/stream (SSE)
 # --------------------------------------------------------------------------------------
-def stream(client: TestClient, message: str, session_id: str) -> list[tuple[str, str]]:
-    resp = client.post("/chat/stream", json={"message": message, "session_id": session_id})
+def stream(client: TestClient, message: str, session_id: str | None = None) -> list[tuple[str, str]]:
+    payload = {"message": message, **({"session_id": session_id} if session_id else {})}
+    resp = client.post("/chat/stream", json=payload)
     assert resp.status_code == 200, resp.text
     assert resp.headers["content-type"].startswith("text/event-stream")
     return parse_sse(resp.text)
 
 
 def test_stream_reports_nodes_then_the_final_chat_response(client):
-    events = stream(client, "안녕하세요", "st1")
+    sid = new_session(client)
+    events = stream(client, "안녕하세요", sid)
     kinds = [e for e, _ in events]
     assert kinds[-1] == "final" and set(kinds[:-1]) == {"progress"}
     nodes = [json.loads(d)["node"] for e, d in events if e == "progress"]
@@ -342,19 +360,20 @@ def test_stream_reports_nodes_then_the_final_chat_response(client):
     assert labels["safety_guard"] == "안전 확인"
     final = json.loads(events[-1][1])
     assert set(final) == V1_KEYS | V2_KEYS
-    assert final["success"] is True and final["session_id"] == "st1"
+    assert final["success"] is True and final["session_id"] == sid
 
 
 def test_stream_handles_interrupt_and_resume_like_chat(client, repo):
-    for message in ("예약하고 싶어요", f"{NAME} {PHONE} 무릎이 아파요", "1번"):
-        stream(client, message, "st2")
-    events = stream(client, "2번", "st2")
+    sid = json.loads(stream(client, "예약하고 싶어요")[-1][1])["session_id"]
+    for message in (f"{NAME} {PHONE} 무릎이 아파요", "1번"):
+        stream(client, message, sid)
+    events = stream(client, "2번", sid)
     waiting = json.loads(events[-1][1])
     assert waiting["pending_confirmation"] is True and waiting["options"] == ["예", "아니오"]
     assert reservations_of(repo) == []
     assert "response_generation" not in [json.loads(d)["node"] for e, d in events if e == "progress"]
 
-    events = stream(client, "예", "st2")
+    events = stream(client, "예", sid)
     done = json.loads(events[-1][1])
     assert done["reservation_info"]["status"] == "completed"
     assert len(reservations_of(repo)) == 1
@@ -364,10 +383,19 @@ def test_stream_handles_interrupt_and_resume_like_chat(client, repo):
 
 def test_stream_and_chat_agree_on_the_same_conversation(make_app, make_service):
     turns = ["예약하고 싶어요", f"{NAME} {PHONE} 무릎이 아파요", "1번"]
+
+    def run(client: TestClient, send) -> list[dict]:
+        bodies, sid = [], None
+        for text in turns:
+            body = send(client, text, sid)
+            sid = body.pop("session_id")  # each server issues its own random id
+            bodies.append(body)
+        return bodies
+
     with TestClient(make_app(service=make_service())) as a:
-        via_chat = [post(a, t, "same") for t in turns]
+        via_chat = run(a, post)
     with TestClient(make_app(service=make_service())) as b:
-        via_stream = [json.loads(stream(b, t, "same")[-1][1]) for t in turns]
+        via_stream = run(b, lambda c, t, sid: json.loads(stream(c, t, sid)[-1][1]))
     assert via_chat == via_stream
 
 
@@ -384,7 +412,7 @@ def test_stream_reports_unexpected_errors_in_band(make_app, make_service):
 
     service.send = boom
     with TestClient(make_app(service=service)) as c:
-        events = stream(c, "안녕하세요", "st3")
+        events = stream(c, "안녕하세요")
     assert [e for e, _ in events] == ["error"]
     body = json.loads(events[0][1])
     assert body["error"] == "internal_error" and re.fullmatch(r"[0-9a-f]{32}", body["correlation_id"])
@@ -402,5 +430,5 @@ def test_plain_chat_does_not_report_progress(client):
         return real_invoke(*args, **kwargs)
 
     service.graph._graph.invoke = spy
-    post(client, "안녕하세요", "pass")
+    post(client, "안녕하세요")
     assert calls == [1]
